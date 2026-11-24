@@ -17,7 +17,7 @@ import {
 import { getDoctorScheduleImage } from "@/lib/booking-config";
 import { exactFaqReply, faqCard, faqReply } from "@/lib/faq-reply";
 import { LOOKUP_TIMEOUT_MS, THANKS_REPLY, THANKS_REPLY_EN } from "@/lib/config";
-import { Lang, looksEnglish, tr, withLang } from "@/lib/i18n";
+import { Lang, languageSwitch, looksEnglish, tr, withLang } from "@/lib/i18n";
 import { setUserLang, userLang } from "@/lib/rich-menu";
 import { handoffCard } from "@/lib/flex-cards";
 import { Classification, classifyMessage } from "@/lib/gemini";
@@ -72,14 +72,6 @@ const doctorNextSteps = (): messagingApi.QuickReply => ({
     action: { type: "message", label, text: label },
   })),
 });
-
-// ลูกค้ากดแถบ "English" / "ภาษาไทย" ใน Rich Menu หรือพิมพ์เอง
-function languageSwitch(message: string): Lang | null {
-  const word = message.trim().toLowerCase();
-  if (/^(?:english|eng|en)$/.test(word)) return "en";
-  if (/^(?:ภาษาไทย|ไทย|thai)$/.test(word)) return "th";
-  return null;
-}
 
 // ภาษาที่ตอบ: ลูกค้าที่เลือก Rich Menu ภาษาอังกฤษ หรือพิมพ์ข้อความภาษาอังกฤษล้วน (ตอบข้อความนั้นเป็นอังกฤษ)
 async function languageFor(userId: string, message: string): Promise<Lang> {
