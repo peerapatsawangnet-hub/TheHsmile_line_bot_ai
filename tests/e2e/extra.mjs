@@ -216,6 +216,21 @@ export async function run(c) {
   r = await text("free2", "Ufree2");
   lines = r.msg?.altText?.split("\n") ?? [];
   check("closed day -> no times, plain service list", lines[0]?.endsWith(" ไม่มีคิวว่างค่ะ") && lines[1] === SERVICE_TEXT && items(r.msg).length > 0 && items(r.msg).every((a) => !(a.data ?? "").includes("pd=")), r.msg?.altText);
+  const note = r.msg?.contents?.body?.contents?.[0];
+  check("no-slot note is bold red", note?.color === "#DC2626" && note?.weight === "bold", JSON.stringify(note));
+
+  // "วันที่28หยุดไหม": ตอบจากแท็บเวลาจองของวันนั้น ไม่ใช่คำตอบ FAQ ทั่วไป
+  const generic = cls("faq", { found_in_faq: true, reply: "ปกติคลินิกปิดวันพุธค่ะ" });
+  plan.set(`วันที่${td}หยุดไหม`, generic);
+  r = await text(`วันที่${td}หยุดไหม`, "Uopen1");
+  check("special closed day asked -> closed", r.msg?.text?.endsWith(`ที่ ${td} ${MONTH_SHORT[tm - 1]} คลินิกปิดค่ะ`) && items(r.msg).map((a) => a.text).join() === "จองคิว,คุยกับแอดมิน", r.msg?.text);
+  const [, om, od] = target.split("-").map(Number);
+  plan.set(`วันที่ ${od} คลินิกเปิดไหมคะ`, generic);
+  r = await text(`วันที่ ${od} คลินิกเปิดไหมคะ`, "Uopen2");
+  check("open day asked -> open", r.msg?.text?.endsWith(`ที่ ${od} ${MONTH_SHORT[om - 1]} คลินิกเปิดค่ะ 😊`), r.msg?.text);
+  plan.set("เปิดกี่โมงคะ", generic);
+  r = await text("เปิดกี่โมงคะ", "Uopen3");
+  check("no date -> FAQ answer unchanged", r.msg?.text === "ปกติคลินิกปิดวันพุธค่ะ", r.msg?.text);
 
   // Gemini left date_text empty: the day is read from the customer's own words
   plan.set("วันนี้มีคิวว่างไหมคะ", cls("booking"));

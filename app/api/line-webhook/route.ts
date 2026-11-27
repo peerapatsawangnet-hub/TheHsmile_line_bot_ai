@@ -2,6 +2,7 @@ import { HTTPFetchError, messagingApi, validateSignature, webhook } from "@line/
 import { NextRequest, NextResponse } from "next/server";
 import {
   describeDoctorDays,
+  describeOpenDay,
   describeNextAppointment,
   handleAdminPostback,
   handleBookingDetails,
@@ -288,6 +289,12 @@ async function handleText(userId: string, replyToken: string, message: string): 
     decision = faq.kind === "reply"
       ? { kind: "reply", text: faq.text, buttons: faq.buttons }
       : { kind: "notify", reason: "คำถามที่ FAQ ยังไม่ได้เติมคำตอบ" };
+  }
+  // "วันที่28หยุดไหม" ตอบจากแท็บเวลาจองของวันนั้นเลย แทนคำตอบ FAQ ทั่วไป ("ปกติปิดวันพุธ…")
+  // ไม่แตะเคสฉุกเฉิน จองคิว หรือเรื่องอื่นที่ classifier จัดไว้
+  if ((decision.kind === "reply" || decision.kind === "notify") && isBookingEnabled()) {
+    const openDay = await withinLookupBudget(describeOpenDay(message, Date.now()));
+    if (openDay) decision = { kind: "reply", text: openDay, buttons: doctorNextSteps() };
   }
   console.log(JSON.stringify({ tag: "decision", kind: decision.kind, fallback: !result && !exact, exactFaq: Boolean(exact) }));
 
