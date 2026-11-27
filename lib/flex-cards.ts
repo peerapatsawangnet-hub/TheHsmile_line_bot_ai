@@ -157,16 +157,23 @@ export function faqCard(text: string, buttons: ChoiceButton[]): messagingApi.Fle
   };
 }
 
+// บรรทัดบอกว่าไม่มีคิว ("วันศุกร์… ไม่มีคิวว่างค่ะ" "เวลานี้คิวเต็มแล้วค่ะ") ตัวหนาสีแดงให้ลูกค้าเห็น (เจ้าของสั่ง)
+const NO_SLOT_NOTE = /ไม่มีคิวว่าง|คิวเต็ม|fully booked/i;
+const NO_SLOT_COLOR = "#DC2626";
+
 // เติมบรรทัดเหนือคำถาม เช่น "เวลานี้คิวเต็มแล้วค่ะ"
 export function withCardNote(note: string, card: messagingApi.FlexMessage): messagingApi.FlexMessage {
   const bubble = card.contents as messagingApi.FlexBubble;
   const body = bubble.body as messagingApi.FlexBox;
+  const style = NO_SLOT_NOTE.test(note)
+    ? { size: "md", color: NO_SLOT_COLOR, weight: "bold" as const }
+    : { size: "sm", color: "#555555" };
   return {
     ...card,
     altText: `${note}\n${card.altText}`.slice(0, 1500),
     contents: {
       ...bubble,
-      body: { ...body, contents: [{ type: "text", text: note, wrap: true, size: "sm", color: "#555555" }, ...body.contents] },
+      body: { ...body, contents: [{ type: "text", text: note, wrap: true, ...style }, ...body.contents] },
     },
   };
 }

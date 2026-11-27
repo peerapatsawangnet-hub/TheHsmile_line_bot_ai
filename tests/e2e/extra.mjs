@@ -262,12 +262,14 @@ export async function run(c) {
   plan.set("หมอเข้าเดือนไหน", cls("doctor_schedule", { slots: { date_text: MONTH_SHORT[(m + 2) % 12] } }));
   r = await text("หมอเข้าเดือนไหน", "Udoc");
   check("no doctor events that month -> open days from hours tab", /^เดือน.+ คุณหมอเข้าทุกวันที่คลินิกเปิด โดยคลินิกปิดวันที่ [\d, ]+(และ \d+ )?ค่ะ 😊$/.test(r.msg?.text ?? ""), r.msg?.text);
+  // "เดือนหน้า" และข้อความที่ไม่มีเดือน นับจากเดือนปัจจุบัน ไม่ใช่เดือนของวันทดสอบ (ปลายเดือนวันทดสอบอยู่เดือนถัดไป)
+  const nowM = Number(c.dayFromNow(0).slice(5, 7));
   plan.set("เดือนหน้าคุณหมอเข้าวันไหนบ้าง", cls("doctor_schedule", { slots: {} }));
   r = await text("เดือนหน้าคุณหมอเข้าวันไหนบ้าง", "Udoc");
-  check("เดือนหน้า without date_text -> next month", r.msg?.text?.startsWith(`เดือน${MONTH_SHORT[m % 12]} `), r.msg?.text);
+  check("เดือนหน้า without date_text -> next month", r.msg?.text?.startsWith(`เดือน${MONTH_SHORT[nowM % 12]} `), r.msg?.text);
   plan.set("หมอเข้าวันไหน มีคิวไหม", cls("doctor_schedule", { slots: {} }));
   r = await text("หมอเข้าวันไหน มีคิวไหม", "Udoc");
-  check("'มีคิว' not read as March", r.msg?.text?.startsWith(`เดือน${MONTH_SHORT[m - 1]} `), r.msg?.text);
+  check("'มีคิว' not read as March", r.msg?.text?.startsWith(`เดือน${MONTH_SHORT[nowM - 1]} `), r.msg?.text);
 
   // ---- several messages from one customer in one webhook call
   plan.set("สอบถามค่ะ\nมีที่จอดรถไหม", cls("faq"));
