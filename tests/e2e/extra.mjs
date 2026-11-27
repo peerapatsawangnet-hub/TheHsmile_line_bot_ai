@@ -226,10 +226,12 @@ export async function run(c) {
   const closedReply = c.replies.at(-1).messages;
   const [closedLine, legendLine] = r.msg?.text?.split("\n") ?? [];
   check("special closed day asked -> closed + schedule image", closedLine?.endsWith(`ที่ ${td} ${MONTH_SHORT[tm - 1]} คลินิกปิดค่ะ`) && legendLine === "ดูวันเปิด-ปิดทั้งเดือนได้จากตารางด้านล่างนะคะ 🟢 สีเขียว = เปิด 🔴 สีแดง = ปิด" && closedReply[1]?.type === "image" && closedReply[1].originalContentUrl === `https://img.test/${c.closedTue.slice(0, 7)}.png` && items(r.msg).map((a) => a.text).join() === "จองคิว,คุยกับแอดมิน", r.msg?.text);
+  const closedNote = r.msg?.contents?.body?.contents?.[0];
+  check("closed-day line is bold red", closedNote?.text === closedLine && closedNote?.color === "#DC2626" && closedNote?.weight === "bold", JSON.stringify(closedNote));
   const [, om, od] = target.split("-").map(Number);
   plan.set(`วันที่ ${od} คลินิกเปิดไหมคะ`, generic);
   r = await text(`วันที่ ${od} คลินิกเปิดไหมคะ`, "Uopen2");
-  check("open day asked -> open, no image", r.msg?.text?.endsWith(`ที่ ${od} ${MONTH_SHORT[om - 1]} คลินิกเปิดค่ะ 😊`) && c.replies.at(-1).messages.length === 1, r.msg?.text);
+  check("open day asked -> open, no image, not red", r.msg?.text?.endsWith(`ที่ ${od} ${MONTH_SHORT[om - 1]} คลินิกเปิดค่ะ 😊`) && c.replies.at(-1).messages.length === 1 && !r.msg?.contents?.body?.contents?.[0]?.color, r.msg?.text);
   plan.set("เปิดกี่โมงคะ", generic);
   r = await text("เปิดกี่โมงคะ", "Uopen3");
   check("no date -> FAQ answer unchanged", r.msg?.text === "ปกติคลินิกปิดวันพุธค่ะ", r.msg?.text);

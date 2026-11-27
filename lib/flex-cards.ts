@@ -145,13 +145,24 @@ export function choiceCard(question: string, buttons: ChoiceButton[], columns = 
 }
 
 // คำตอบ FAQ ที่มีปุ่ม: ข้อความจาก Sheet ตัวปกติ (อาจยาวหลายบรรทัด) และปุ่มใหญ่แบบเดียวกับการ์ดจองคิว
+// บรรทัดแรกของคำตอบ "วันเสาร์ที่ 28 พ.ย. คลินิกปิดค่ะ" ตัวหนาสีแดงเหมือนบรรทัดไม่มีคิว (เจ้าของสั่ง)
+// จับเฉพาะรูปแบบที่บอทสร้างเอง คำตอบ FAQ อย่าง "ปกติคลินิกปิดวันพุธค่ะ" ไม่โดน
+const CLOSED_DAY_LINE = /^วัน\S+ที่ \d{1,2} \S+ คลินิกปิดค่ะ$|^The clinic is closed on .+\.$/;
+
 export function faqCard(text: string, buttons: ChoiceButton[]): messagingApi.FlexMessage {
+  const [first, ...rest] = text.split("\n");
+  const contents: messagingApi.FlexComponent[] = CLOSED_DAY_LINE.test(first)
+    ? [
+      { type: "text", text: first, wrap: true, size: "md", color: NO_SLOT_COLOR, weight: "bold" },
+      ...(rest.length > 0 ? [{ type: "text" as const, text: rest.join("\n"), wrap: true }] : []),
+    ]
+    : [{ type: "text", text, wrap: true }];
   return {
     type: "flex",
     altText: text.slice(0, 1500),
     contents: {
       type: "bubble",
-      body: { type: "box", layout: "vertical", contents: [{ type: "text", text, wrap: true }] },
+      body: { type: "box", layout: "vertical", contents },
       footer: { type: "box", layout: "vertical", spacing: "sm", contents: buttonRows(buttons, 1) },
     },
   };
