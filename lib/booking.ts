@@ -1362,7 +1362,9 @@ const ABOUT_BOOKING = /คิว|นัด|จอง|\bbook|\bappointment|\bslot
 const OPEN_DAY_LIMIT = 60;
 const minutesOfDay = (now: number) => Math.floor(((now + OFFSET_MS) % DAY_MS) / MINUTE_MS);
 
-export async function describeOpenDay(text: string, now: number): Promise<string | null> {
+export type OpenDayAnswer = { text: string; closed: boolean; month: string };
+
+export async function describeOpenDay(text: string, now: number): Promise<OpenDayAnswer | null> {
   if (!OPEN_WORD.test(text) || !QUESTION_WORD.test(text) || ABOUT_BOOKING.test(text)) return null;
   const parsed = parseDateText(text, now);
   if (!parsed || parsed.weekdayMismatch) return null;
@@ -1371,12 +1373,13 @@ export async function describeOpenDay(text: string, now: number): Promise<string
 
   const ranges = rangesFor(date, await getBookingHours());
   const day = formatDate(date);
-  if (ranges.length === 0) return tr(`${day} คลินิกปิดค่ะ`, `The clinic is closed on ${day}.`);
+  const month = date.slice(0, 7);
+  if (ranges.length === 0) return { text: tr(`${day} คลินิกปิดค่ะ`, `The clinic is closed on ${day}.`), closed: true, month };
   // ถามเวลาเปิดของวันที่เปิด ให้ FAQ ตอบเวลา แท็บเวลาจองไม่ใช่เวลาเปิดปิดของคลินิก
   if (ASKS_TIME.test(text)) return null;
   // วันนี้เลยเวลาจองสุดท้ายแล้ว ไม่รู้ว่าคลินิกยังเปิดอยู่ไหม ให้ไปทางเดิม
   if (date === dateAt(now, 0) && minutesOfDay(now) >= Math.max(...ranges.map(({ close }) => close))) return null;
-  return tr(`${day} คลินิกเปิดค่ะ 😊`, `The clinic is open on ${day} 😊`);
+  return { text: tr(`${day} คลินิกเปิดค่ะ 😊`, `The clinic is open on ${day} 😊`), closed: false, month };
 }
 
 async function notifyCustomer(userId: string | null | undefined, text: string): Promise<boolean> {

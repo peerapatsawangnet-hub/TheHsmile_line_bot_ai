@@ -27,7 +27,7 @@ export function fallbackIntent(text: string): "emergency" | "booking" | "unknown
 }
 
 export type Decision =
-  | { kind: "reply"; text: string; buttons?: messagingApi.QuickReply }
+  | { kind: "reply"; text: string; buttons?: messagingApi.QuickReply; image?: string }
   | { kind: "booking"; slots: Classification["slots"] }
   | { kind: "handoff"; reason: string }
   | { kind: "reschedule" }

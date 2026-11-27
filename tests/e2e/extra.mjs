@@ -223,11 +223,13 @@ export async function run(c) {
   const generic = cls("faq", { found_in_faq: true, reply: "ปกติคลินิกปิดวันพุธค่ะ" });
   plan.set(`วันที่${td}หยุดไหม`, generic);
   r = await text(`วันที่${td}หยุดไหม`, "Uopen1");
-  check("special closed day asked -> closed", r.msg?.text?.endsWith(`ที่ ${td} ${MONTH_SHORT[tm - 1]} คลินิกปิดค่ะ`) && items(r.msg).map((a) => a.text).join() === "จองคิว,คุยกับแอดมิน", r.msg?.text);
+  const closedReply = c.replies.at(-1).messages;
+  const [closedLine, legendLine] = r.msg?.text?.split("\n") ?? [];
+  check("special closed day asked -> closed + schedule image", closedLine?.endsWith(`ที่ ${td} ${MONTH_SHORT[tm - 1]} คลินิกปิดค่ะ`) && legendLine === "ดูวันเปิด-ปิดทั้งเดือนได้จากตารางด้านล่างนะคะ 🟢 สีเขียว = เปิด 🔴 สีแดง = ปิด" && closedReply[1]?.type === "image" && closedReply[1].originalContentUrl === `https://img.test/${c.closedTue.slice(0, 7)}.png` && items(r.msg).map((a) => a.text).join() === "จองคิว,คุยกับแอดมิน", r.msg?.text);
   const [, om, od] = target.split("-").map(Number);
   plan.set(`วันที่ ${od} คลินิกเปิดไหมคะ`, generic);
   r = await text(`วันที่ ${od} คลินิกเปิดไหมคะ`, "Uopen2");
-  check("open day asked -> open", r.msg?.text?.endsWith(`ที่ ${od} ${MONTH_SHORT[om - 1]} คลินิกเปิดค่ะ 😊`), r.msg?.text);
+  check("open day asked -> open, no image", r.msg?.text?.endsWith(`ที่ ${od} ${MONTH_SHORT[om - 1]} คลินิกเปิดค่ะ 😊`) && c.replies.at(-1).messages.length === 1, r.msg?.text);
   plan.set("เปิดกี่โมงคะ", generic);
   r = await text("เปิดกี่โมงคะ", "Uopen3");
   check("no date -> FAQ answer unchanged", r.msg?.text === "ปกติคลินิกปิดวันพุธค่ะ", r.msg?.text);
@@ -272,7 +274,9 @@ export async function run(c) {
   plan.set("หมอเข้าวันไหน", cls("doctor_schedule", { slots: { date_text: MONTH_SHORT[m - 1] } }));
   r = await text("หมอเข้าวันไหน", "Udoc");
   check("doctor schedule reply", r.msg?.text === `เดือน${MONTH_SHORT[m - 1]} คุณหมอเข้าวันที่ ${d} ค่ะ 😊`, r.msg?.text);
-  const docQr = items(r.msg).map((a) => `${a.type}:${a.text}`).join();
+  const docMsgs = c.replies.at(-1).messages;
+  check("doctor reply sends the month schedule image", docMsgs[1]?.type === "image", JSON.stringify(docMsgs[1] ?? null));
+  const docQr = items(docMsgs.at(-1)).map((a) => `${a.type}:${a.text}`).join();
   check("doctor reply offers จองคิว / คุยกับแอดมิน", docQr === "message:จองคิว,message:คุยกับแอดมิน", docQr);
   plan.set("หมอเข้าเดือนไหน", cls("doctor_schedule", { slots: { date_text: MONTH_SHORT[(m + 2) % 12] } }));
   r = await text("หมอเข้าเดือนไหน", "Udoc");

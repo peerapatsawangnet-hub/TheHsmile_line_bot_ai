@@ -142,6 +142,7 @@ async function doctorAnswer(
 
 // ส่งรูปเข้ากลุ่มแอดมินด้วย เพื่อให้เห็นเหมือนที่ลูกค้าจะได้รับ
 async function previewForShadow(decision: Decision, message: string): Promise<{ text: string; image?: string | null }> {
+  if (decision.kind === "reply" && decision.image) return { text: decision.text, image: decision.image };
   if (decision.kind !== "doctor") return { text: describeForShadow(decision) };
   const { answer, image } = await doctorAnswer(decision.dateText, message, Date.now());
   if (!answer) return { text: "(เงียบ + แจ้งแอดมิน: ถามวันที่คุณหมอเข้า (ไม่พบในปฏิทิน))" };
@@ -182,9 +183,12 @@ async function cancel(userId: string, replyToken: string, message: string): Prom
 async function act(decision: Decision, userId: string, replyToken: string, message: string): Promise<void> {
   const now = Date.now();
   switch (decision.kind) {
-    case "reply":
+    case "reply": {
       // คำตอบที่มีปุ่มเป็นการ์ดปุ่มใหญ่ แบบเดียวกับการ์ดจองคิว
-      return sendReply(replyToken, decision.buttons ? faqCard(decision.text, decision.buttons) : text(decision.text));
+      const answer = decision.buttons ? faqCard(decision.text, decision.buttons) : text(decision.text);
+      if (!decision.image) return sendReply(replyToken, answer);
+      return sendReply(replyToken, [answer, { type: "image", originalContentUrl: decision.image, previewImageUrl: decision.image }]);
+    }
     case "thanks":
       return sendReply(replyToken, text(tr(THANKS_REPLY, THANKS_REPLY_EN)));
     case "silent":
@@ -294,7 +298,17 @@ async function handleText(userId: string, replyToken: string, message: string): 
   // ไม่แตะเคสฉุกเฉิน จองคิว หรือเรื่องอื่นที่ classifier จัดไว้
   if ((decision.kind === "reply" || decision.kind === "notify") && isBookingEnabled()) {
     const openDay = await withinLookupBudget(describeOpenDay(message, Date.now()));
-    if (openDay) decision = { kind: "reply", text: openDay, buttons: doctorNextSteps() };
+    if (openDay) {
+      // วันที่ปิด: ส่งรูปตารางคุณหมอเดือนนั้น (แท็บ doctor_schedule) ให้ดูวันเปิดวันอื่นเอง (เจ้าของสั่ง)
+      const image = openDay.closed ? await withinLookupBudget(getDoctorScheduleImage(openDay.month)) : null;
+      const legend = tr(
+        "ดูวันเปิด-ปิดทั้งเดือนได้จากตารางด้านล่างนะคะ 🟢 สีเขียว = เปิด 🔴 สีแดง = ปิด",
+        "See the whole month in the schedule below 🟢 green = open 🔴 red = closed",
+      );
+      decision = image
+        ? { kind: "reply", text: `${openDay.text}\n${legend}`, buttons: doctorNextSteps(), image }
+        : { kind: "reply", text: openDay.text, buttons: doctorNextSteps() };
+    }
   }
   console.log(JSON.stringify({ tag: "decision", kind: decision.kind, fallback: !result && !exact, exactFaq: Boolean(exact) }));
 
