@@ -228,6 +228,11 @@ export async function run(c) {
   check("special closed day asked -> closed + schedule image", closedLine?.endsWith(`ที่ ${td} ${MONTH_SHORT[tm - 1]} คลินิกปิดค่ะ`) && legendLine === "ดูวันเปิด-ปิดทั้งเดือนได้จากตารางด้านล่างนะคะ 🟢 สีเขียว = เปิด 🔴 สีแดง = ปิด" && closedReply[1]?.type === "image" && closedReply[1].originalContentUrl === `https://img.test/${c.closedTue.slice(0, 7)}.png` && items(r.msg).map((a) => a.text).join() === "จองคิว,คุยกับแอดมิน", r.msg?.text);
   const closedNote = r.msg?.contents?.body?.contents?.[0];
   check("closed-day line is bold red", closedNote?.text === closedLine && closedNote?.color === "#DC2626" && closedNote?.weight === "bold", JSON.stringify(closedNote));
+
+  // "มีคิวก่อนวันที่30ไหม" ถามเป็นช่วง: ไม่ล็อกวันที่ 30 ถามบริการแบบปกติ
+  plan.set(`มีคิวก่อนวันที่${td} มั้ยคะ`, cls("booking", { slots: { date_text: String(td) } }));
+  r = await text(`มีคิวก่อนวันที่${td} มั้ยคะ`, "Ubefore");
+  check("'ก่อนวันที่' -> no fixed date, plain service list", r.msg?.altText === SERVICE_TEXT && items(r.msg).every((a) => !(a.data ?? "").includes("pd=")), r.msg?.altText);
   const [, om, od] = target.split("-").map(Number);
   plan.set(`วันที่ ${od} คลินิกเปิดไหมคะ`, generic);
   r = await text(`วันที่ ${od} คลินิกเปิดไหมคะ`, "Uopen2");

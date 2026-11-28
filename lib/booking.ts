@@ -274,9 +274,14 @@ function periodOf(start: number): string {
 
 // slot ที่แปลงไม่ได้ทิ้งไป ให้ flow ถามเอง
 // ไม่มี date_text (Gemini ไม่ใส่หรือใช้ไม่ได้) ลองอ่านวันจากข้อความลูกค้า เช่น "วันนี้มีคิวว่างไหม"
+// "มีคิวก่อนวันที่30ไหม" "หลังวันจันทร์" ถามเป็นช่วง ไม่ใช่วันนั้น ไม่เติมวัน ให้ลูกค้าเลือกจากการ์ดวันเอง
+// "ก่อนเที่ยง" เป็นเรื่องเวลา ไม่นับ
+const DATE_RANGE = /(?:ก่อน|หลัง|ภายใน|ไม่เกิน|จนถึง|ตั้งแต่)\s*(?:วัน|\d)|\b(?:before|after|until|by)\s+(?:the\s+)?(?:\d|mon|tue|wed|thu|fri|sat|sun|next|this|tomorrow)/i;
+
 function prefillFromSlots(slots: Slots, now: number, text = ""): Prefill {
   const dateText = slots.date_text || text;
-  const parsed = dateText ? parseDateText(dateText, now) : null;
+  const ranged = DATE_RANGE.test(`${slots.date_text ?? ""} ${text}`);
+  const parsed = dateText && !ranged ? parseDateText(dateText, now) : null;
   const start = slots.time_text ? parseTimeText(slots.time_text) ?? undefined : undefined;
   const period = start !== undefined ? periodOf(start) : slots.period ? parsePeriod(slots.period) ?? undefined : undefined;
   return {
