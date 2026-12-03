@@ -768,10 +768,12 @@ const slotTakenNote = () => tr("เวลานี้คิวเต็มแล
 
 const isHold = (event: CalendarEvent) => Boolean(event.extendedProperties?.private?.awaitingDetailsFor);
 
-// นัดจริงของลูกค้า (ใกล้สุด) กับคิวที่กันไว้ระหว่างกรอกข้อมูลซึ่งยังไม่หมดเวลา
+// นัดจริงของลูกค้า (ใกล้สุดที่ยังไม่ถึงเวลา) กับคิวที่กันไว้ระหว่างกรอกข้อมูลซึ่งยังไม่หมดเวลา
+// ปฏิทินคืนนัดที่ยังไม่จบด้วย นัดที่เริ่มไปแล้ว (คนไข้มาทำฟันอยู่หรือเพิ่งเสร็จ) ไม่นับ คนไข้จองนัดถัดไปได้เลย
 async function userEvents(userId: string, now: number): Promise<{ booking?: CalendarEvent; holds: CalendarEvent[] }> {
   const events = await findUserEvents("lineUserId", userId, now);
-  return { booking: events.find((event) => !isHold(event)), holds: events.filter(isHold) };
+  const upcoming = (event: CalendarEvent) => !isHold(event) && Date.parse(event.start?.dateTime ?? "") > now;
+  return { booking: events.find(upcoming), holds: events.filter(isHold) };
 }
 
 // บริการที่ปิดหรือเปลี่ยนชื่อใน Sheet ไปแล้ว นัดเดิมยังเลื่อนได้ ใช้ความยาวของนัดเดิมแทน

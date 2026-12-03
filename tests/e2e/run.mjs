@@ -527,8 +527,19 @@ const cron = (auth) => fetch("http://127.0.0.1:3456/api/cron/reminders", auth ? 
 const runCron = async () => (await cron("Bearer cron-test")).json();
 check("cron without secret -> 401", (await cron()).status === 401);
 check("cron wrong secret -> 401", (await cron("Bearer nope")).status === 401);
+// คนไข้มาทำฟันอยู่ (นัดเริ่มไปแล้วแต่ยังไม่จบ) แล้วกดจองคิวนัดถัดไป: ต้องจองได้ ไม่ขึ้น "มีนัดอยู่แล้ว"
+{
+  const startedAt = Date.now() - 5 * 60000;
+  events.set("inChair", { id: "inChair", status: "confirmed", colorId: "7", summary: "x", created: new Date(0).toISOString(),
+    start: { dateTime: new Date(startedAt).toISOString() }, end: { dateTime: new Date(startedAt + 30 * 60000).toISOString() },
+    extendedProperties: { private: { source: "line", lineUserId: "Uchair" } } });
+  r = await text("จองคิว", "Uchair");
+  check("appointment already started -> can book the next one", !r.msg?.text?.includes("มีนัดอยู่แล้ว") && r.msg?.altText?.startsWith("ต้องการนัดบริการใดคะ"), r.msg?.text);
+  events.delete("inChair");
+}
+
 const tmr = dayFromNow(1);
-const lineEv = (u, extra = {}) => seed(tmr, "10:00", 15, { summary: "x", colorId: "7", extendedProperties: { private: { source: "line", lineUserId: u } }, ...extra });
+const lineEv =(u, extra = {}) => seed(tmr, "10:00", 15, { summary: "x", colorId: "7", extendedProperties: { private: { source: "line", lineUserId: u } }, ...extra });
 const blue = lineEv("Ublue");
 lineEv("Upending", { status: "tentative", colorId: "8" });
 lineEv("Upurple", { colorId: "3" });
