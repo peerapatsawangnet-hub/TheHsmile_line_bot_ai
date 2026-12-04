@@ -302,8 +302,8 @@ async function handleText(userId: string, replyToken: string, message: string): 
       // วันที่ปิด: ส่งรูปตารางคุณหมอเดือนนั้น (แท็บ doctor_schedule) ให้ดูวันเปิดวันอื่นเอง (เจ้าของสั่ง)
       const image = openDay.closed ? await withinLookupBudget(getDoctorScheduleImage(openDay.month)) : null;
       const legend = tr(
-        "ดูวันเปิด-ปิดทั้งเดือนได้จากตารางด้านล่างนะคะ 🟢 สีเขียวหรือสีฟ้า = เปิด 🔴 สีแดง = ปิด",
-        "See the whole month in the schedule below 🟢 green or blue = open 🔴 red = closed",
+        "ดูวันเปิด-ปิดทั้งเดือนได้จากตารางด้านล่างนะคะ 🔵 สีฟ้า = เปิด 🔴 สีแดง = ปิด",
+        "See the whole month in the schedule below 🔵 blue = open 🔴 red = closed",
       );
       decision = image
         ? { kind: "reply", text: `${openDay.text}\n${legend}`, buttons: doctorNextSteps(), image }
