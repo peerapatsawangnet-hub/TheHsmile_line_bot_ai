@@ -90,3 +90,14 @@ test("monthNameIn: month names typed by customers", () => {
   assert.equal(monthNameIn("หมอเข้าวันไหน มีคิวไหม"), null);
   assert.equal(monthNameIn("ขอตาราง"), null);
 });
+
+test("parseDateText: spoken month names and Thai number words", () => {
+  const now = Date.parse("2026-12-05T08:40:00+07:00");
+  const date = (text: string) => parseDateText(text, now)?.date;
+  assert.equal(date("วันที่ 10 กุมภาคลินิกเปิดไหม"), "2027-02-10");
+  assert.equal(date("วันที่สามเดือนมีนาคมคลินิกเปิดไหม"), "2027-03-03");
+  assert.equal(date("วันที่สิบเอ็ด มกรา"), "2027-01-11");
+  assert.equal(date("วันที่ยี่สิบห้า"), "2026-12-25");
+  assert.equal(date("วันที่สามสิบเอ็ด"), "2026-12-31");
+  assert.equal(date("วันที่ 10 กุมภาพันธ์"), "2027-02-10");
+});

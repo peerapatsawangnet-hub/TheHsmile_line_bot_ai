@@ -11,8 +11,15 @@ const MONTHS: [string, string][] = [
 ];
 export const MONTH_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
-// ชื่อยาวก่อนชื่อย่อ ไม่อย่างนั้น "มีค" จะถูกอ่านเป็น "มค"
-const MONTH_PATTERN = [...MONTHS.map(([full]) => full), ...MONTHS.map(([, abbr]) => abbr).sort((a, b) => b.length - a.length)].join("|");
+// ชื่อที่คนพูดกัน "มกรา" "กุมภา" (ลำดับเดียวกับ MONTHS)
+const MONTH_SPOKEN = ["มกรา", "กุมภา", "มีนา", "เมษา", "พฤษภา", "มิถุนา", "กรกฎา", "สิงหา", "กันยา", "ตุลา", "พฤศจิกา", "ธันวา"];
+
+// ชื่อยาวก่อนชื่อย่อ ไม่อย่างนั้น "มีค" จะถูกอ่านเป็น "มค" และ "กุมภาพันธ์" ต้องมาก่อน "กุมภา"
+const MONTH_PATTERN = [
+  ...MONTHS.map(([full]) => full),
+  ...MONTH_SPOKEN,
+  ...MONTHS.map(([, abbr]) => abbr).sort((a, b) => b.length - a.length),
+].join("|");
 const WEEKDAY_NAMES: [string, number][] = [
   ["อาทิตย์", 0], ["จันทร์", 1], ["อังคาร", 2], ["พุธ", 3], ["พฤหัสบดี", 4], ["พฤหัส", 4], ["ศุกร์", 5], ["เสาร์", 6],
 ];
@@ -21,7 +28,7 @@ const WEEKDAY_PATTERN = WEEKDAY_NAMES.map(([name]) => name).join("|");
 const pad = (n: number) => String(n).padStart(2, "0");
 
 function monthIndex(name: string): number {
-  return MONTHS.findIndex(([full, abbr]) => name === full || name === abbr);
+  return MONTHS.findIndex(([full, abbr], i) => name === full || name === abbr || name === MONTH_SPOKEN[i]);
 }
 
 function weekdayIndex(name: string): number {
@@ -94,8 +101,22 @@ function nextWeekday(weekday: number, modifier: string | undefined, now: number)
 
 export type ParsedDate = { date: string; weekdayMismatch: boolean };
 
+// "วันที่สาม" "วันที่ยี่สิบห้า" เป็นตัวเลข
+const THAI_DIGITS: Record<string, number> = { หนึ่ง: 1, เอ็ด: 1, สอง: 2, สาม: 3, สี่: 4, ห้า: 5, หก: 6, เจ็ด: 7, แปด: 8, เก้า: 9 };
+const THAI_DIGIT = "เอ็ด|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า";
+const THAI_DAY_NUMBER = new RegExp(`(วันที่\\s*)((?:ยี่|สาม)?สิบ(?:${THAI_DIGIT})?|${THAI_DIGIT})`, "g");
+
+function withThaiNumbers(text: string): string {
+  return text.replace(THAI_DAY_NUMBER, (_, prefix: string, word: string) => {
+    const tens = word.match(/^(ยี่|สาม)?สิบ/);
+    const rest = tens ? word.slice(tens[0].length) : word;
+    const value = (tens ? (tens[1] === "ยี่" ? 20 : tens[1] === "สาม" ? 30 : 10) : 0) + (THAI_DIGITS[rest] ?? 0);
+    return `${prefix}${value}`;
+  });
+}
+
 export function parseDateText(text: string, now: number): ParsedDate | null {
-  const s = text.replace(/\s+/g, " ").trim();
+  const s = withThaiNumbers(text).replace(/\s+/g, " ").trim();
   // ตัดจุดออก: "6 พ.ย." เป็น "6 พย" และ "วันที่..19." เป็น "วันที่19"
   const compact = s.replace(/\./g, "");
   const ok = (date: string | null): ParsedDate | null => (date ? { date, weekdayMismatch: false } : null);

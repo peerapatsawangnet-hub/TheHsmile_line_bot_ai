@@ -1366,7 +1366,7 @@ const OPEN_WORD = /เปิด|ปิด|หยุด|ทำการ|\bopen\b|
 const QUESTION_WORD = /ไหม|มั้ย|มั๊ย|ไม๊|หรือเปล่า|รึเปล่า|หรือป่าว|ป่าว|เปล่า|หรือไม่|กี่โมง|\?|\b(?:is|are|do|does|will)\b/i;
 const ASKS_TIME = /กี่โมง|\bwhat time\b|\bhours\b/i;
 const ABOUT_BOOKING = /คิว|นัด|จอง|\bbook|\bappointment|\bslot/i;
-const OPEN_DAY_LIMIT = 60;
+const OPEN_DAY_LIMIT = 120;
 const minutesOfDay = (now: number) => Math.floor(((now + OFFSET_MS) % DAY_MS) / MINUTE_MS);
 
 export type OpenDayAnswer = { text: string; closed: boolean; month: string };
