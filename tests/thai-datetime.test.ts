@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseDateText, parseMonthText, parsePeriod, parseTimeText } from "../lib/thai-datetime";
+import { monthNameIn, parseDateText, parseMonthText, parsePeriod, parseTimeText } from "../lib/thai-datetime";
 
 // วันอังคารที่ 3 พ.ย. 2569 เวลา 10:00 น.
 const NOW = Date.parse("2026-11-03T10:00:00+07:00");
@@ -81,4 +81,12 @@ test("month", () => {
   assert.deepEqual(parseMonthText("เดือนหน้า", NOW), { year: 2026, month: 12 });
   assert.deepEqual(parseMonthText("ม.ค.", NOW), { year: 2027, month: 1 });
   assert.deepEqual(parseMonthText("ธันวา", NOW), { year: 2026, month: 12 });
+});
+
+test("monthNameIn: month names typed by customers", () => {
+  assert.equal(monthNameIn("ขอตารางเดือนมกรา"), "มกราคม");
+  assert.equal(monthNameIn("กุมภาคุณหมอเข้าวันไหนคะ"), "กุมภาพันธ์");
+  assert.equal(monthNameIn("ตารางเดือน มี.ค. ค่ะ"), "มีค");
+  assert.equal(monthNameIn("หมอเข้าวันไหน มีคิวไหม"), null);
+  assert.equal(monthNameIn("ขอตาราง"), null);
 });

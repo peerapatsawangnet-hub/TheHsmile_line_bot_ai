@@ -36,7 +36,7 @@ import {
 import { getLineClient } from "@/lib/line";
 import { getSettings } from "@/lib/settings";
 import { getFaqCsv } from "@/lib/sheet";
-import { parseMonthText } from "@/lib/thai-datetime";
+import { monthNameIn, parseMonthText } from "@/lib/thai-datetime";
 import { decide, Decision, fallbackIntent, isAck } from "@/lib/triage";
 
 export const runtime = "nodejs";
@@ -131,8 +131,12 @@ async function doctorAnswer(
 ): Promise<{ answer: string | null; image: string | null }> {
   if (!isBookingEnabled()) return { answer: null, image: null };
   // Gemini มักไม่ใส่ "เดือนหน้า" ใน date_text จึงดูจากข้อความลูกค้า
-  // ไม่อ่านชื่อเดือนย่อจากข้อความ เพราะ "มีคิว" จะถูกอ่านเป็น "มีค"
-  const { year, month } = parseMonthText(/เดือนหน้า/.test(message) ? "เดือนหน้า" : dateText, now);
+  // Gemini ไม่ใส่ date_text ("ขอตารางเดือนมกรา") ก็อ่านชื่อเดือนจากข้อความลูกค้า (monthNameIn ไม่อ่านชื่อย่อโดด ๆ
+  // เพราะ "มีคิว" จะถูกอ่านเป็น "มีค")
+  const monthText = /เดือนหน้า/.test(message)
+    ? "เดือนหน้า"
+    : dateText && monthNameIn(dateText) ? dateText : monthNameIn(message) ?? dateText;
+  const { year, month } = parseMonthText(monthText, now);
   const [answer, image] = await Promise.all([
     withinLookupBudget(describeDoctorDays(year, month, now)),
     withinLookupBudget(getDoctorScheduleImage(`${year}-${String(month).padStart(2, "0")}`)),

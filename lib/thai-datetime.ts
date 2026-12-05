@@ -176,3 +176,13 @@ export function parseMonthText(text: string | undefined, now: number): { year: n
   }
   return { year: t.y, month: t.m };
 }
+
+// ชื่อเดือนในข้อความลูกค้า ("ขอตารางเดือนมกรา" "กุมภาคุณหมอเข้าวันไหน") ใช้เมื่อ Gemini ไม่ใส่ date_text
+// อ่านเฉพาะชื่อเต็ม 4 ตัวแรก หรือ "เดือน" + ชื่อย่อ เพราะชื่อย่อโดด ๆ ชนคำอื่น ("มีคิว" อ่านเป็น "มีค")
+export function monthNameIn(text: string): string | null {
+  const s = text.replace(/\./g, "");
+  const full = MONTHS.find(([name]) => s.includes(name.slice(0, 4)));
+  if (full) return full[0];
+  const abbr = s.match(new RegExp(`เดือน\\s*(${MONTHS.map(([, a]) => a).sort((a, b) => b.length - a.length).join("|")})`));
+  return abbr ? abbr[1] : null;
+}

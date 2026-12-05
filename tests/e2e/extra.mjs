@@ -287,6 +287,14 @@ export async function run(c) {
   check("doctor reply offers จองคิว / คุยกับแอดมิน", docQr === "message:จองคิว,message:คุยกับแอดมิน", docQr);
   plan.set("หมอเข้าเดือนไหน", cls("doctor_schedule", { slots: { date_text: MONTH_SHORT[(m + 2) % 12] } }));
   r = await text("หมอเข้าเดือนไหน", "Udoc");
+  {
+    // Gemini ไม่ใส่ date_text: อ่าน "เดือนมกรา" จากข้อความลูกค้าเอง
+    const FULL = ["มกรา", "กุมภา", "มีนา", "เมษา", "พฤษภา", "มิถุนา", "กรกฎา", "สิงหา", "กันยา", "ตุลา", "พฤศจิกา", "ธันวา"];
+    const ask = `ขอตารางเดือน${FULL[(m + 2) % 12]}`;
+    plan.set(ask, cls("doctor_schedule", { slots: {} }));
+    const r2 = await text(ask, "Udoc");
+    check("month typed without date_text -> that month", r2.msg?.text?.startsWith(`เดือน${MONTH_SHORT[(m + 2) % 12]} `), r2.msg?.text);
+  }
   check("no doctor events that month -> open days from hours tab", /^เดือน.+ คุณหมอเข้าทุกวันที่คลินิกเปิด โดยคลินิกปิดวันที่ [\d, ]+(และ \d+ )?ค่ะ 😊$/.test(r.msg?.text ?? ""), r.msg?.text);
   // "เดือนหน้า" และข้อความที่ไม่มีเดือน นับจากเดือนปัจจุบัน ไม่ใช่เดือนของวันทดสอบ (ปลายเดือนวันทดสอบอยู่เดือนถัดไป)
   const nowM = Number(c.dayFromNow(0).slice(5, 7));
