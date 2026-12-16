@@ -23,6 +23,7 @@ LINE Official Account bot ของคลินิกทันตกรรม Th
 - `lib/config.ts`: ค่าคงที่และข้อความมาตรฐาน
 - `lib/sheet.ts`: ดึง กรอง และ cache FAQ
 - `lib/flex-cards.ts`, `lib/line.ts`: Flex Message และ LINE client
+- `lib/service-menu.ts`: การ์ดเมนูบริการ (คุณหมอเลือกแบบรายการ สี Navy/Teal) ตอบ "มีบริการอะไรบ้าง" (ปุ่ม Rich Menu) ก่อน classifier แท็บ `service_menu`: `icon,title,subtitle,question,active,title_en,subtitle_en` กดแถวแล้วส่ง `question` ซึ่งตอบด้วยแถว FAQ เดิม (ลูกค้าอังกฤษเป็น postback `a=faq`) ปุ่มล่าง จองคิว / คุยกับแอดมิน ไม่ตั้ง env หรือแท็บว่างใช้คำตอบ FAQ เดิม
 - `rich-menu.json` (ไทย, `rich-menu-th.jpg`), `rich-menu-en.json` (อังกฤษ, `rich-menu-en.jpg`), `scripts/install-rich-menu.mjs`: Rich Menu 6 ช่อง + แถบสลับภาษาด้านล่าง ติดตั้งด้วย API (ไทยเป็นเมนูเริ่มต้น อังกฤษผูกรายคน) ชื่อเมนูต้องตรงกับ `RICH_MENU_NAMES` ใน `lib/rich-menu.ts`
 - `lib/i18n.ts`, `lib/rich-menu.ts`: ภาษาอังกฤษ ภาษาของลูกค้าดูจาก Rich Menu ที่ LINE ผูกไว้ (พิมพ์/กด "English" ผูกเมนูอังกฤษ "ภาษาไทย" ถอดออก) หรือข้อความภาษาอังกฤษล้วนอย่างน้อยสองคำ (ตอบข้อความนั้นเป็นอังกฤษ) ภาษาเก็บใน AsyncLocalStorage ต่อ event ข้อความไทยเดิมไม่เปลี่ยน ภาษาอังกฤษเพิ่มคู่ด้วย `tr(th, en)` ปุ่มพก `l=en` คิวและนัดเก็บ private `lang` (กรอกชื่อ แจ้งผลยืนยัน เตือนนัด) ฝั่งแอดมินเป็นไทยเสมอ มี 🇬🇧 บอกว่าลูกค้าใช้ภาษาอังกฤษ แท็บบริการมี `service_en`, `group_en`, `booking_note_en` แท็บ FAQ มี `answer_en` (ไม่บังคับ ส่งตรงตัว ปุ่มเขียน `Type "คำไทย"` เป็น postback `a=faq`) ไม่มี `answer_en` ใช้คำตอบที่ Gemini แปล (ไม่มีปุ่ม)
 - `tests/*.test.ts` (`npm test`), `tests/intent-holdout.json` + `scripts/test-intents.ts`: ชุดทดสอบ
@@ -31,7 +32,7 @@ LINE Official Account bot ของคลินิกทันตกรรม Th
 
 ## Env vars
 
-`LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET`, `GEMINI_API_KEY`, `SHEET_CSV_URL`, `ADMIN_GROUP_ID` (ต้องมีอย่างน้อยหนึ่งช่องทางแอดมิน: ไม่ตั้งทั้งสองแบบจะ log `admin_group_missing`), `SETTINGS_CSV_URL` (ไม่ตั้งถือว่า `bot_enabled = TRUE`, `bot_mode = live` ถ้าตั้งไว้แต่ยังไม่เคยอ่านได้ ถือว่า `shadow` อ่านได้แล้วครั้งหนึ่งใช้ค่าล่าสุด), `DOCTOR_SCHEDULE_CSV_URL` (optional)
+`LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET`, `GEMINI_API_KEY`, `SHEET_CSV_URL`, `ADMIN_GROUP_ID` (ต้องมีอย่างน้อยหนึ่งช่องทางแอดมิน: ไม่ตั้งทั้งสองแบบจะ log `admin_group_missing`), `SETTINGS_CSV_URL` (ไม่ตั้งถือว่า `bot_enabled = TRUE`, `bot_mode = live` ถ้าตั้งไว้แต่ยังไม่เคยอ่านได้ ถือว่า `shadow` อ่านได้แล้วครั้งหนึ่งใช้ค่าล่าสุด), `DOCTOR_SCHEDULE_CSV_URL` (optional), `SERVICE_MENU_CSV_URL` (optional, แท็บ `service_menu`)
 
 Gemini: ตั้ง `VERTEX_PROJECT_ID` (และ `VERTEX_LOCATION` ค่าเริ่มต้น `global`) เพื่อเรียกผ่าน Vertex AI ด้วย service account เดียวกับ Calendar ซึ่งคิดเงินผ่าน billing account และใช้ credit ของ Google Cloud ได้ ไม่ตั้งจะใช้ `GEMINI_API_KEY` ผ่าน AI Studio ซึ่งต้องเติมเงินล่วงหน้า service account ต้องมี role Vertex AI User ในโปรเจกต์นั้น
 

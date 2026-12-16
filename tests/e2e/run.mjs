@@ -110,6 +110,7 @@ const mock = createServer(async (req, res) => {
   if (p === "/v2/bot/message/quota/consumption") return json(res, 200, { totalUsage: 250 });
   if (p === "/hours") return res.end(hoursCsv);
   if (p === "/doctor") return res.end(doctorCsv);
+  if (p === "/menu") return res.end("icon,title,subtitle,question,active,title_en,subtitle_en\n😁,จัดฟัน,จัดฟันโลหะ · จัดฟันใส,ขอรายละเอียดการจัดฟัน,TRUE,Braces,Metal · Clear\n🔩,รากฟันเทียม,,รากฟันเทียม,TRUE,,\n✨,ปิดอยู่,,ซ่อน,FALSE,,\n");
   if (p === "/token") return json(res, 200, { access_token: "tok", expires_in: 3600, token_type: "Bearer" });
 
   if (p.startsWith("/calendar/") || p.startsWith("/token")) {
@@ -227,6 +228,7 @@ const server = spawn(process.execPath, [join(projectDir, "node_modules/next/dist
     GOOGLE_CALENDAR_ID: "clinic@group.calendar.google.com",
     SERVICES_CSV_URL: "http://127.0.0.1:3457/services",
     HOURS_CSV_URL: "http://127.0.0.1:3457/hours",
+    SERVICE_MENU_CSV_URL: "http://127.0.0.1:3457/menu",
     DOCTOR_SCHEDULE_CSV_URL: "http://127.0.0.1:3457/doctor",
     PATIENTS_SHEET_ID: "psheet",
     ...(TG ? { TELEGRAM_BOT_TOKEN: "tgtok", TELEGRAM_CHAT_ID: "-100", TELEGRAM_WEBHOOK_SECRET: "tgsec" } : {}),

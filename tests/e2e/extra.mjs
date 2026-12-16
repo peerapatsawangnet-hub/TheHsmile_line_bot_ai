@@ -9,6 +9,15 @@ export async function run(c) {
   const adminPushes = () => pushes.filter((p) => p.to === "Cadmin");
   const lastAdmin = () => adminPushes().at(-1)?.messages[0];
 
+  // เมนูบริการ (แท็บ service_menu): ปุ่ม Rich Menu "มีบริการอะไรบ้าง" ได้การ์ดรายการ แถวที่ active = FALSE ไม่แสดง
+  {
+    const before = adminPushes().length;
+    const m = await text("มีบริการอะไรบ้าง", "Umenu");
+    const list = m.msg?.contents?.body?.contents?.at(-1)?.contents?.filter((x) => x.type === "box") ?? [];
+    const footer = m.msg?.contents?.footer?.contents?.map((b) => b.action?.text).join();
+    check("service menu card from the sheet", m.msg?.type === "flex" && list.length === 2 && list[0].action?.text === "ขอรายละเอียดการจัดฟัน" && footer === "จองคิว,คุยกับแอดมิน" && adminPushes().length === before, JSON.stringify(list.map((x) => x.action)));
+  }
+
   async function sendBody(body, sign = true) {
     const n = replies.length;
     const res = await fetch("http://127.0.0.1:3456/api/line-webhook", {

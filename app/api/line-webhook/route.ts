@@ -21,6 +21,7 @@ import { LOOKUP_TIMEOUT_MS, THANKS_REPLY, THANKS_REPLY_EN } from "@/lib/config";
 import { Lang, languageSwitch, looksEnglish, tr, withLang } from "@/lib/i18n";
 import { setUserLang, userLang } from "@/lib/rich-menu";
 import { handoffCard } from "@/lib/flex-cards";
+import { getServiceMenu, isServiceMenuRequest, serviceMenuCard } from "@/lib/service-menu";
 import { Classification, classifyMessage } from "@/lib/gemini";
 import {
   isAppointmentChangeCommand,
@@ -269,6 +270,15 @@ async function handleText(userId: string, replyToken: string, message: string): 
     console.log(JSON.stringify({ tag: "handoff" }));
     await Promise.all([notifyAdmin(userId, reason, message), sendReply(replyToken, handoffCard())]);
     return;
+  }
+
+  // "มีบริการอะไรบ้าง" (ปุ่ม Rich Menu): การ์ดรายการบริการจากแท็บ service_menu ไม่มีแท็บหรืออ่านไม่ได้ใช้คำตอบ FAQ เดิม
+  if (isServiceMenuRequest(message)) {
+    const items = await withinLookupBudget(getServiceMenu());
+    if (items && items.length > 0) {
+      console.log(JSON.stringify({ tag: "service_menu", items: items.length }));
+      return sendReply(replyToken, serviceMenuCard(items));
+    }
   }
 
   if (isBookingEnabled()) {
