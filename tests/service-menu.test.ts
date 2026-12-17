@@ -44,3 +44,11 @@ test("serviceMenuCard: English rows show English titles and post the Thai questi
   assert.equal(new URLSearchParams(action.data).get("q"), "ขอรายละเอียดการจัดฟัน");
   assert.equal((rows[1].action as messagingApi.PostbackAction).displayText, "รากฟันเทียม");
 });
+
+test("serviceMenuCard: an https icon is drawn as an image, an emoji as text", () => {
+  const url = "https://thehsmilelinebotai.vercel.app/service-icons/braces.png";
+  const rows = rowsOf(serviceMenuCard([{ ...ITEMS[0], icon: url }, ITEMS[1]]));
+  const iconIn = (row: messagingApi.FlexBox) => ((row.contents[0] as messagingApi.FlexBox).contents[0]);
+  assert.deepEqual(iconIn(rows[0]), { type: "image", url, size: "28px", aspectMode: "fit" });
+  assert.equal((iconIn(rows[1]) as messagingApi.FlexText).text, "🔩");
+});

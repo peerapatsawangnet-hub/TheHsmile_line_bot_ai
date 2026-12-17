@@ -47,6 +47,12 @@ function itemAction(item: MenuItem, title: string): messagingApi.Action {
   return { type: "message", label: title.slice(0, 40), text: item.question };
 }
 
+// ช่อง icon ใส่ emoji หรือลิงก์รูป https (ชุดไอคอนเส้นสี Teal อยู่ที่ public/service-icons)
+function iconOf(icon: string): messagingApi.FlexComponent {
+  if (/^https:\/\/\S+$/.test(icon)) return { type: "image", url: icon, size: "28px", aspectMode: "fit" };
+  return { type: "text", text: icon || "🦷", size: "lg", align: "center", color: TEAL };
+}
+
 function itemRow(item: MenuItem): messagingApi.FlexBox {
   const title = (isEn() && item.titleEn) || item.title;
   const subtitle = isEn() ? item.subtitleEn : item.subtitle;
@@ -69,7 +75,7 @@ function itemRow(item: MenuItem): messagingApi.FlexBox {
         justifyContent: "center",
         alignItems: "center",
         flex: 0,
-        contents: [{ type: "text", text: item.icon || "🦷", size: "lg", align: "center", color: TEAL }],
+        contents: [iconOf(item.icon)],
       },
       {
         type: "box",
