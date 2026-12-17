@@ -27,7 +27,8 @@ export function fallbackIntent(text: string): "emergency" | "booking" | "unknown
 }
 
 export type Decision =
-  | { kind: "reply"; text: string; buttons?: messagingApi.QuickReply; image?: string }
+  // detail: คำตอบของหมวดที่กดจากการ์ดเมนูบริการ ส่งเป็นการ์ดรายละเอียดธีมเดียวกับเมนู
+  | { kind: "reply"; text: string; buttons?: messagingApi.QuickReply; image?: string; detail?: { icon: string; title: string; subtitle: string } }
   | { kind: "booking"; slots: Classification["slots"] }
   | { kind: "handoff"; reason: string }
   | { kind: "reschedule" }

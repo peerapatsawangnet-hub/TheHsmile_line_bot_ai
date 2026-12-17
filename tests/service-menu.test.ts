@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { messagingApi } from "@line/bot-sdk";
 import { withLang } from "../lib/i18n";
-import { isServiceMenuRequest, MenuItem, serviceMenuCard } from "../lib/service-menu";
+import { isServiceMenuRequest, MenuItem, serviceDetailCard, serviceMenuCard } from "../lib/service-menu";
 
 test("isServiceMenuRequest: asking for the list of services", () => {
   for (const text of [
@@ -51,4 +51,36 @@ test("serviceMenuCard: an https icon is drawn as an image, an emoji as text", ()
   const iconIn = (row: messagingApi.FlexBox) => ((row.contents[0] as messagingApi.FlexBox).contents[0]);
   assert.deepEqual(iconIn(rows[0]), { type: "image", url, size: "28px", aspectMode: "fit" });
   assert.equal((iconIn(rows[1]) as messagingApi.FlexText).text, "🔩");
+});
+
+test("serviceDetailCard: header, styled lines and buttons in the menu's colours", () => {
+  const detail = { icon: "😁", title: "จัดฟัน", subtitle: "ปรึกษา ปรับเครื่องมือ" };
+  const body = "🦷 โปรโมชันจัดฟัน\n\n💚 โปร A\n• เดือนที่ 1: 4,999\n• ผ่อน 0%";
+  const choices = [
+    { label: "ขอรายละเอียด", data: "", displayText: "ขอรายละเอียดการจัดฟัน", message: true },
+    { label: "📅 จองคิว", data: "", displayText: "นัดปรึกษาจัดฟัน", message: true },
+    { label: "↩️ กลับ", data: "", displayText: "มีบริการอะไรบ้าง", message: true },
+  ];
+  const card = serviceDetailCard(detail, body, choices);
+  const bubble = card.contents as messagingApi.FlexBubble;
+  const lines = ((bubble.body as messagingApi.FlexBox).contents.at(-1) as messagingApi.FlexBox).contents as messagingApi.FlexText[];
+  assert.deepEqual(lines.map((l) => [l.text, l.weight, l.margin]), [
+    ["🦷 โปรโมชันจัดฟัน", "bold", "none"],
+    ["💚 โปร A", "bold", "lg"],
+    ["• เดือนที่ 1: 4,999", "regular", "xs"],
+    ["• ผ่อน 0%", "regular", "xs"],
+  ]);
+  const buttons = (bubble.footer as messagingApi.FlexBox).contents as messagingApi.FlexButton[];
+  assert.deepEqual(buttons.map((b) => [b.style, (b.action as messagingApi.MessageAction).text]), [
+    ["primary", "นัดปรึกษาจัดฟัน"],
+    ["secondary", "ขอรายละเอียดการจัดฟัน"],
+    ["secondary", "มีบริการอะไรบ้าง"],
+  ]);
+});
+
+test("serviceDetailCard: no booking button in the answer adds one; English labels", () => {
+  const card = withLang("en", () => serviceDetailCard({ icon: "", title: "Braces", subtitle: "" }, "Promo A", []));
+  const buttons = ((card.contents as messagingApi.FlexBubble).footer as messagingApi.FlexBox).contents as messagingApi.FlexButton[];
+  assert.deepEqual(buttons.map((b) => (b.action as messagingApi.MessageAction).text), ["Book appointment", "Our services"]);
+  assert.equal(isServiceMenuRequest("Our services"), true);
 });

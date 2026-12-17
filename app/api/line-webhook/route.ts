@@ -16,12 +16,12 @@ import {
   startReschedule,
 } from "@/lib/booking";
 import { getDoctorScheduleImage } from "@/lib/booking-config";
-import { exactFaqReply, faqCard, faqReply } from "@/lib/faq-reply";
+import { exactFaqReply, faqCard, faqChoices, faqReply } from "@/lib/faq-reply";
 import { LOOKUP_TIMEOUT_MS, THANKS_REPLY, THANKS_REPLY_EN } from "@/lib/config";
 import { Lang, languageSwitch, looksEnglish, tr, withLang } from "@/lib/i18n";
 import { setUserLang, userLang } from "@/lib/rich-menu";
 import { handoffCard } from "@/lib/flex-cards";
-import { getServiceMenu, isServiceMenuRequest, serviceMenuCard } from "@/lib/service-menu";
+import { detailOf, getServiceMenu, isServiceMenuRequest, menuItemFor, serviceDetailCard, serviceMenuCard } from "@/lib/service-menu";
 import { Classification, classifyMessage } from "@/lib/gemini";
 import {
   isAppointmentChangeCommand,
@@ -189,8 +189,14 @@ async function act(decision: Decision, userId: string, replyToken: string, messa
   const now = Date.now();
   switch (decision.kind) {
     case "reply": {
-      // คำตอบที่มีปุ่มเป็นการ์ดปุ่มใหญ่ แบบเดียวกับการ์ดจองคิว
-      const answer = decision.buttons ? faqCard(decision.text, decision.buttons) : text(decision.text);
+      // คำตอบที่มีปุ่มเป็นการ์ดปุ่มใหญ่ แบบเดียวกับการ์ดจองคิว หมวดจากเมนูบริการเป็นการ์ดรายละเอียด
+      let answer: Message;
+      if (decision.detail) {
+        const { body, choices } = faqChoices(decision.text, decision.buttons);
+        answer = serviceDetailCard(decision.detail, body, choices);
+      } else {
+        answer = decision.buttons ? faqCard(decision.text, decision.buttons) : text(decision.text);
+      }
       if (!decision.image) return sendReply(replyToken, answer);
       return sendReply(replyToken, [answer, { type: "image", originalContentUrl: decision.image, previewImageUrl: decision.image }]);
     }
@@ -307,6 +313,11 @@ async function handleText(userId: string, replyToken: string, message: string): 
     decision = faq.kind === "reply"
       ? { kind: "reply", text: faq.text, buttons: faq.buttons }
       : { kind: "notify", reason: "คำถามที่ FAQ ยังไม่ได้เติมคำตอบ" };
+    // กดหมวดจากการ์ดเมนูบริการ: คำตอบเดียวกันแต่เป็นการ์ดรายละเอียดธีมเดียวกับเมนู
+    if (decision.kind === "reply") {
+      const item = await withinLookupBudget(menuItemFor(message));
+      if (item) decision = { ...decision, detail: detailOf(item) };
+    }
   }
   // "วันที่28หยุดไหม" ตอบจากแท็บเวลาจองของวันนั้นเลย แทนคำตอบ FAQ ทั่วไป ("ปกติปิดวันพุธ…")
   // ไม่แตะเคสฉุกเฉิน จองคิว หรือเรื่องอื่นที่ classifier จัดไว้

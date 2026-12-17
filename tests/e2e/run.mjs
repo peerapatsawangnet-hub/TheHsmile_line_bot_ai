@@ -110,7 +110,7 @@ const mock = createServer(async (req, res) => {
   if (p === "/v2/bot/message/quota/consumption") return json(res, 200, { totalUsage: 250 });
   if (p === "/hours") return res.end(hoursCsv);
   if (p === "/doctor") return res.end(doctorCsv);
-  if (p === "/menu") return res.end("icon,title,subtitle,question,active,title_en,subtitle_en\n😁,จัดฟัน,จัดฟันโลหะ · จัดฟันใส,ขอรายละเอียดการจัดฟัน,TRUE,Braces,Metal · Clear\n🔩,รากฟันเทียม,,รากฟันเทียม,TRUE,,\n✨,ปิดอยู่,,ซ่อน,FALSE,,\n");
+  if (p === "/menu") return res.end("icon,title,subtitle,question,active,title_en,subtitle_en\n😁,จัดฟัน,จัดฟันโลหะ · จัดฟันใส,จัดฟันราคาเท่าไหร่,TRUE,Braces,Metal · Clear\n🔩,รากฟันเทียม,,รากฟันเทียม,TRUE,,\n✨,ปิดอยู่,,ซ่อน,FALSE,,\n");
   if (p === "/token") return json(res, 200, { access_token: "tok", expires_in: 3600, token_type: "Bearer" });
 
   if (p.startsWith("/calendar/") || p.startsWith("/token")) {

@@ -83,8 +83,14 @@ function faqPostback(phrase: string): string {
 // คำตอบที่มีปุ่มส่งเป็นการ์ดปุ่มใหญ่ บรรทัดปุ่มย้ายไปเป็นปุ่ม ข้อความหน้าคำว่าพิมพ์เป็นป้าย
 // พิมพ์ "…" กลางประโยคยังอยู่ในข้อความ และได้ปุ่มที่ใช้คำนั้นเป็นป้าย
 export function faqCard(text: string, buttons: messagingApi.QuickReply): messagingApi.FlexMessage {
+  const { body, choices } = faqChoices(text, buttons);
+  return renderFaqCard(body || tr("เลือกหัวข้อที่ต้องการได้เลยค่ะ", "Please choose a topic."), choices);
+}
+
+// แยกคำตอบเป็นข้อความกับปุ่ม (ใช้ทั้งการ์ด FAQ และการ์ดรายละเอียดของเมนูบริการ)
+export function faqChoices(text: string, buttons?: messagingApi.QuickReply): { body: string; choices: ChoiceButton[] } {
   const lines = text.split("\n");
-  const choices: ChoiceButton[] = (buttons.items ?? []).map((item) => {
+  const choices: ChoiceButton[] = (buttons?.items ?? []).map((item) => {
     const action = item.action as messagingApi.MessageAction;
     const phrase = action.text ?? "";
     const label = action.label ?? phrase;
@@ -96,8 +102,7 @@ export function faqCard(text: string, buttons: messagingApi.QuickReply): messagi
       ? { label: shown, data: faqPostback(phrase), displayText: shown }
       : { label: shown, data: "", displayText: phrase, message: true };
   });
-  const body = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() || tr("เลือกหัวข้อที่ต้องการได้เลยค่ะ", "Please choose a topic.");
-  return renderFaqCard(body, choices);
+  return { body: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim(), choices };
 }
 
 // คำตอบที่เขียนว่า พิมพ์ "ขอรายละเอียดการจัดฟัน" กลายเป็นปุ่มให้กดแทนการพิมพ์

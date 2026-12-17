@@ -15,7 +15,7 @@ export async function run(c) {
     const m = await text("มีบริการอะไรบ้าง", "Umenu");
     const list = m.msg?.contents?.body?.contents?.at(-1)?.contents?.filter((x) => x.type === "box") ?? [];
     const footer = m.msg?.contents?.footer?.contents?.map((b) => b.action?.text).join();
-    check("service menu card from the sheet", m.msg?.type === "flex" && list.length === 2 && list[0].action?.text === "ขอรายละเอียดการจัดฟัน" && footer === "จองคิว,คุยกับแอดมิน" && adminPushes().length === before, JSON.stringify(list.map((x) => x.action)));
+    check("service menu card from the sheet", m.msg?.type === "flex" && list.length === 2 && list[0].action?.text === "จัดฟันราคาเท่าไหร่" && footer === "จองคิว,คุยกับแอดมิน" && adminPushes().length === before, JSON.stringify(list.map((x) => x.action)));
   }
 
   async function sendBody(body, sign = true) {
@@ -110,6 +110,14 @@ export async function run(c) {
   r = await text(detailBtn?.text ?? "", "Ufaq");
   check("tap button -> full multi-line details", r.msg?.text === "🦷 โปร A\n* เดือน 1: 1,111\n* เดือน 2–11: 222" && r.msg.type === "text", r.msg?.text);
   check("exact FAQ question skips Gemini", c.geminiCalls() === g, String(c.geminiCalls() - g));
+  // กดหมวด: คำตอบ FAQ แถวนั้นเป็นการ์ดรายละเอียดธีมเดียวกับเมนู ปุ่มจองเติมให้ ปุ่มในคำตอบอยู่ต่อ และกลับไปดูบริการอื่น
+  {
+  const d = await text("จัดฟันราคาเท่าไหร่", "Umenu");
+  const head = d.msg?.contents?.body?.contents?.[0]?.contents?.[1]?.contents?.[0]?.text;
+  const lines = d.msg?.contents?.body?.contents?.at(-1)?.contents?.map((x) => x.text) ?? [];
+  const buttons = d.msg?.contents?.footer?.contents?.map((b) => `${b.style}:${b.action?.text}`).join();
+  check("menu tap -> themed detail card", d.msg?.type === "flex" && head === "จัดฟัน" && lines[0] === "จัดฟันเริ่มต้น 1,111 บาทค่ะ" && buttons === "primary:จองคิว,secondary:ขอรายละเอียดการจัดฟัน,secondary:มีบริการอะไรบ้าง", `${head} | ${lines.join("/")} | ${buttons}`);
+  }
   // a row the owner has not filled in yet must never reach the customer
   plan.set("สงกรานต์เปิดไหมคะ", cls("faq", { found_in_faq: true, faq_question: "สงกรานต์เปิดไหม / ปีใหม่เปิดไหม", reply: "[นโยบายวันหยุดนักขัตฤกษ์] ค่ะ" }));
   r = await text("สงกรานต์เปิดไหมคะ", "Ufaq");

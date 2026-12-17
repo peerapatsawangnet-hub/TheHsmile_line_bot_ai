@@ -1,5 +1,6 @@
 import { messagingApi } from "@line/bot-sdk";
 import { getRows } from "./booking-config";
+import type { ChoiceButton } from "./flex-cards";
 import { isEn, tr } from "./i18n";
 
 // เมนูบริการแบบรายการ (คุณหมอเลือกแบบที่ 1): ไอคอน หมวด รายการย่อย และลูกศร กดแล้วส่งคำถามของหมวดนั้น
@@ -12,6 +13,8 @@ const NAVY = "#15334E";
 const TEAL = "#269E94";
 const MINT = "#E4F3F1";
 const GREY = "#647483";
+const INK = "#3C4B5A";
+const LINE = "#E5E9EE";
 const MAX_ITEMS = 12;
 
 // ข้อความที่ขอดูบริการทั้งหมด (ปุ่ม Rich Menu "มีบริการอะไรบ้าง" และที่ลูกค้าพิมพ์เอง) ทั้งข้อความต้องเป็นเรื่องนี้
@@ -95,7 +98,7 @@ export function serviceMenuCard(items: MenuItem[]): messagingApi.FlexMessage {
   const heading = tr("😊 สนใจบริการด้านไหนคะ", "😊 Which service are you interested in?");
   const lead = tr("เลือกดูรายละเอียดและราคาค่ารักษาได้เลยค่ะ", "Tap a service to see details and prices.");
   const rows: messagingApi.FlexComponent[] = items.flatMap((item, i) =>
-    i === 0 ? [itemRow(item)] : [{ type: "separator" as const, color: "#E5E9EE" }, itemRow(item)]);
+    i === 0 ? [itemRow(item)] : [{ type: "separator" as const, color: LINE }, itemRow(item)]);
   const titles = items.map((item) => (isEn() && item.titleEn) || item.title).join(", ");
   return {
     type: "flex",
@@ -110,7 +113,7 @@ export function serviceMenuCard(items: MenuItem[]): messagingApi.FlexMessage {
         contents: [
           { type: "text", text: heading, weight: "bold", size: "lg", color: NAVY, wrap: true },
           { type: "text", text: lead, size: "sm", color: GREY, wrap: true },
-          { type: "separator", margin: "md", color: "#E5E9EE" },
+          { type: "separator", margin: "md", color: LINE },
           { type: "box", layout: "vertical", contents: rows },
         ],
       },
@@ -132,6 +135,134 @@ export function serviceMenuCard(items: MenuItem[]): messagingApi.FlexMessage {
             height: "md",
             action: { type: "message", label: tr("💬 สอบถามแอดมิน", "💬 Talk to staff"), text: tr("คุยกับแอดมิน", "Talk to staff") },
           },
+        ],
+      },
+    },
+  };
+}
+
+// หมวดในเมนูที่ลูกค้ากด: ข้อความตรงกับ question ของแถวนั้น (ลูกค้าอังกฤษมาทาง postback a=faq ซึ่งส่งคำถามไทยเดียวกัน)
+export async function menuItemFor(message: string): Promise<MenuItem | null> {
+  const text = message.trim();
+  return (await getServiceMenu()).find((item) => item.question === text) ?? null;
+}
+
+export function detailOf(item: MenuItem): { icon: string; title: string; subtitle: string } {
+  return {
+    icon: item.icon,
+    title: (isEn() && item.titleEn) || item.title,
+    subtitle: isEn() ? item.subtitleEn : item.subtitle,
+  };
+}
+
+const BULLET = /^[•\-–·*✓✔]/;
+
+// ข้อความคำตอบจาก Sheet ทีละบรรทัด: บรรทัดแรกและบรรทัดที่นำรายการ (บรรทัดถัดไปขึ้นต้นด้วย •) เป็นหัวข้อตัวหนาสี Navy
+// บรรทัดว่างเป็นช่องไฟ ตัวอักษรไม่เปลี่ยน
+function bodyLines(body: string): messagingApi.FlexComponent[] {
+  const lines = body.split("\n").map((line) => line.trim());
+  const out: messagingApi.FlexComponent[] = [];
+  let gap = false;
+  lines.forEach((line, i) => {
+    if (!line) {
+      gap = true;
+      return;
+    }
+    const next = lines.slice(i + 1).find(Boolean) ?? "";
+    const heading = out.length === 0 || (!BULLET.test(line) && BULLET.test(next));
+    out.push({
+      type: "text",
+      text: line,
+      wrap: true,
+      size: "sm",
+      color: heading ? NAVY : INK,
+      weight: heading ? "bold" : "regular",
+      margin: out.length === 0 ? "none" : gap ? "lg" : "xs",
+    });
+    gap = false;
+  });
+  return out;
+}
+
+const isBookingChoice = (choice: ChoiceButton) => /^(?:นัด|จองคิว)/.test(choice.displayText) || /^Book/i.test(choice.displayText);
+
+function detailButton(choice: ChoiceButton, primary: boolean): messagingApi.FlexButton {
+  return {
+    type: "button",
+    style: primary ? "primary" : "secondary",
+    ...(primary ? { color: TEAL } : {}),
+    height: "sm",
+    action: choice.message
+      ? { type: "message", label: choice.label.slice(0, 40), text: choice.displayText }
+      : { type: "postback", label: choice.label.slice(0, 40), data: choice.data, displayText: choice.displayText },
+  };
+}
+
+// การ์ดรายละเอียดของหมวด (ธีมเดียวกับการ์ดเมนู): ไอคอน + ชื่อหมวด ข้อความจาก FAQ ปุ่มในคำตอบ
+// เติมปุ่ม "นัดหมาย / จองคิว" ถ้าคำตอบไม่มีปุ่มนัด และ "ดูบริการอื่น" กลับไปการ์ดเมนูเสมอ
+export function serviceDetailCard(
+  detail: { icon: string; title: string; subtitle: string },
+  body: string,
+  choices: ChoiceButton[],
+): messagingApi.FlexMessage {
+  const message = (label: string, text: string): ChoiceButton => ({ label, data: "", displayText: text, message: true });
+  const back = message(tr("↩️ ดูบริการอื่น", "↩️ Other services"), tr("มีบริการอะไรบ้าง", "Our services"));
+  const own = choices.filter((choice) => !isServiceMenuRequest(choice.displayText));
+  const booking = own.filter(isBookingChoice);
+  const others = own.filter((choice) => !isBookingChoice(choice));
+  const book = booking.length > 0 ? booking : [message(tr("📅 นัดหมาย / จองคิว", "📅 Book appointment"), tr("จองคิว", "Book appointment"))];
+  return {
+    type: "flex",
+    altText: `${detail.title}\n${body}`.slice(0, 1500),
+    contents: {
+      type: "bubble",
+      size: "mega",
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        contents: [
+          {
+            type: "box",
+            layout: "horizontal",
+            spacing: "md",
+            alignItems: "center",
+            contents: [
+              {
+                type: "box",
+                layout: "vertical",
+                width: "44px",
+                height: "44px",
+                cornerRadius: "22px",
+                backgroundColor: MINT,
+                justifyContent: "center",
+                alignItems: "center",
+                flex: 0,
+                contents: [iconOf(detail.icon)],
+              },
+              {
+                type: "box",
+                layout: "vertical",
+                flex: 1,
+                contents: [
+                  { type: "text", text: detail.title, weight: "bold", size: "lg", color: NAVY, wrap: true },
+                  ...(detail.subtitle ? [{ type: "text" as const, text: detail.subtitle, size: "xs", color: GREY, wrap: true }] : []),
+                ],
+              },
+            ],
+          },
+          { type: "separator", margin: "md", color: LINE },
+          { type: "box", layout: "vertical", margin: "md", contents: bodyLines(body || tr("เลือกหัวข้อที่ต้องการได้เลยค่ะ", "Please choose a topic.")) },
+        ],
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        contents: [
+          ...book.map((choice) => detailButton(choice, true)),
+          ...others.map((choice) => detailButton(choice, false)),
+          detailButton(back, false),
         ],
       },
     },
