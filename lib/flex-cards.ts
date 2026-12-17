@@ -1,5 +1,5 @@
 import { messagingApi } from "@line/bot-sdk";
-import { BUTTON_COLOR, CLINIC_PHONE, CLINIC_PHONE_URI, HANDOFF_REPLY, HANDOFF_REPLY_EN, URGENT_BUTTON_COLOR } from "./config";
+import { BUTTON_COLOR, CLINIC_PHONE, HEADING_COLOR, CLINIC_PHONE_URI, HANDOFF_REPLY, HANDOFF_REPLY_EN, URGENT_BUTTON_COLOR } from "./config";
 import { isEn, tr } from "./i18n";
 
 export const BOOKING_CARD_NOTE = "เติม HN หรือแก้เวลาใน Google Calendar ก่อนกดยืนยันได้ ลูกค้าจะได้รับเวลาล่าสุด";
@@ -136,7 +136,7 @@ export function choiceCard(question: string, buttons: ChoiceButton[], columns = 
         type: "box",
         layout: "vertical",
         spacing: "md",
-        contents: [{ type: "text", text: question, wrap: true, weight: "bold" }],
+        contents: [{ type: "text", text: question, wrap: true, weight: "bold", color: HEADING_COLOR }],
       },
       footer: { type: "box", layout: "vertical", spacing: "sm", contents: buttonRows(buttons, columns) },
     },

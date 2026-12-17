@@ -1,3 +1,4 @@
+import { BUTTON_COLOR, HEADING_COLOR } from "./config";
 import { messagingApi } from "@line/bot-sdk";
 import { getRows } from "./booking-config";
 import type { ChoiceButton } from "./flex-cards";
@@ -9,8 +10,8 @@ import { isEn, tr } from "./i18n";
 // ไม่ตั้ง SERVICE_MENU_CSV_URL หรือแท็บว่าง ใช้คำตอบ FAQ เดิม
 export type MenuItem = { icon: string; title: string; subtitle: string; question: string; titleEn: string; subtitleEn: string };
 
-const NAVY = "#15334E";
-const TEAL = "#269E94";
+const NAVY = HEADING_COLOR;
+const TEAL = BUTTON_COLOR;
 const MINT = "#E4F3F1";
 const GREY = "#647483";
 const INK = "#3C4B5A";
