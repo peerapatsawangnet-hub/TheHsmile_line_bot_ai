@@ -76,7 +76,7 @@ export async function run(c) {
   check("reg 8 admin card", card?.type === "flex" && JSON.stringify(card).includes("ทดสอบ ระบบ 0800000000"));
   await c.adminPb(card.contents.footer.contents[0].action.data);
   const confirmMsg = pushes.filter((p) => p.to !== "Cadmin").at(-1);
-  check("reg 9 confirmed text", confirmMsg.to === U && /^ยืนยันนัดหมายเรียบร้อยแล้วค่ะ\nคุณทดสอบ ระบบ\nวัน\S+ที่ \d{1,2} \S+ 25\d\d เวลา 10:45 น\.\nแล้วพบกันที่ The H Smile ค่ะ 😊/.test(confirmMsg.messages[0].text) && confirmMsg.messages[0].text.includes(`หากต้องการเปลี่ยนแปลง พิมพ์ "เปลี่ยนนัด" ได้เลยค่ะ`), confirmMsg.messages[0].text);
+  check("reg 9 confirmed text", confirmMsg.to === U && /^ยืนยันนัดหมายเรียบร้อยแล้วค่ะ\nคุณทดสอบ ระบบ\nวัน\S+ที่ \d{1,2} \S+ 25\d\d เวลา 10:45 น\.\nแล้วพบกันที่ The H Smile ค่ะ 😊/.test(confirmMsg.messages[0].altText) && confirmMsg.messages[0].altText.includes(`หากต้องการเปลี่ยนแปลง พิมพ์ "เปลี่ยนนัด" ได้เลยค่ะ`), confirmMsg.messages[0].altText);
 
   // ---- silent cases
   let g = c.geminiCalls();

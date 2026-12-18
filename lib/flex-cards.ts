@@ -87,6 +87,91 @@ export function reminderCard(when: string, eventId: string): messagingApi.FlexMe
   };
 }
 
+// การ์ดแจ้งลูกค้าเมื่อแอดมินยืนยันนัด (เจ้าของขอให้เป็นการ์ดนัดหมายที่สวยงาม 2026-12) ธีม Teal/Navy เดียวกับการ์ดจอง
+// hint: นัดที่ยังไม่ถึงพรุ่งนี้ บอกว่าจะมีข้อความเตือนก่อนวันนัด และมีปุ่มเลื่อน/ยกเลิกนัด
+// นัดวันนี้/พรุ่งนี้ไม่มี hint เพราะการ์ดเตือนนัดที่มีปุ่มยืนยันส่งตามไปใน push เดียวกัน
+export type ConfirmedAppointment = { name?: string; date: string; time: string; service?: string; hint: boolean };
+
+export function appointmentConfirmedCard(info: ConfirmedAppointment, altText: string): messagingApi.FlexMessage {
+  const MINT = "#E4F3F1";
+  const GREY = "#647483";
+  const row = (icon: string, text: string): messagingApi.FlexBox => ({
+    type: "box",
+    layout: "horizontal",
+    spacing: "md",
+    contents: [
+      { type: "text", text: icon, flex: 0, size: "md" },
+      { type: "text", text, size: "md", color: "#1F2937", wrap: true, flex: 1 },
+    ],
+  });
+  const command = (th: string, en: string): messagingApi.FlexButton => ({
+    type: "button",
+    style: "secondary",
+    height: "sm",
+    flex: 1,
+    action: { type: "message", label: tr(th, en), text: tr(th, en) },
+  });
+  return {
+    type: "flex",
+    altText: altText.slice(0, 1500),
+    contents: {
+      type: "bubble",
+      size: "mega",
+      header: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: BUTTON_COLOR,
+        paddingAll: "lg",
+        spacing: "xs",
+        contents: [
+          { type: "text", text: "THE H SMILE", size: "xxs", color: "#FFFFFF", weight: "bold" },
+          { type: "text", text: tr("✅ ยืนยันนัดหมายเรียบร้อยแล้วค่ะ", "✅ Your appointment is confirmed"), size: "lg", color: "#FFFFFF", weight: "bold", wrap: true },
+        ],
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "md",
+        contents: [
+          ...(info.name
+            ? [
+              { type: "text" as const, text: tr("ผู้เข้ารับการรักษา", "Patient"), size: "xs", color: GREY },
+              { type: "text" as const, text: tr(`คุณ${info.name}`, info.name), size: "xl", weight: "bold" as const, color: HEADING_COLOR, wrap: true, margin: "none" },
+            ]
+            : []),
+          {
+            type: "box",
+            layout: "vertical",
+            backgroundColor: MINT,
+            cornerRadius: "md",
+            paddingAll: "md",
+            spacing: "sm",
+            contents: [
+              row("📅", info.date),
+              row("🕒", info.time),
+              ...(info.service ? [row("🦷", info.service)] : []),
+            ],
+          },
+          { type: "text", text: tr("แล้วพบกันที่ The H Smile ค่ะ 😊", "See you at The H Smile 😊"), weight: "bold", color: HEADING_COLOR, wrap: true },
+          ...(info.hint
+            ? [{ type: "text" as const, text: tr("ก่อนวันนัดจะมีข้อความให้กดยืนยันอีกครั้งนะคะ", "We'll send you a reminder the day before."), size: "xs", color: GREY, wrap: true }]
+            : []),
+        ],
+      },
+      ...(info.hint
+        ? {
+          footer: {
+            type: "box",
+            layout: "horizontal",
+            spacing: "sm",
+            contents: [command("เลื่อนนัด", "Reschedule"), command("ยกเลิกนัด", "Cancel appointment")],
+          } as messagingApi.FlexBox,
+        }
+        : {}),
+    },
+  };
+}
+
 // secondary: ปุ่มรอง เช่น "วันถัดไป ›" หรือ "ไม่ยกเลิก" แสดงเป็นสีเทา
 // message: ปุ่มที่ส่งเป็นข้อความแทน postback เพื่อเข้าคำสั่งตรงเดียวกับที่ลูกค้าพิมพ์เอง
 // urgent: ปุ่มเรื่องเร่งด่วน (ปวด บวม ฟันหลุด) สีแดงให้เห็นต่างจากปุ่มบริการ

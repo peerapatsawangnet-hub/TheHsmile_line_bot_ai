@@ -23,6 +23,7 @@ import {
 import { AdminNotice, hasAdminChannel, sendToAdmin } from "./admin-channel";
 import {
   AdminCardAction,
+  appointmentConfirmedCard,
   BOOKING_CARD_NOTE,
   bookingActions,
   bookingRequestCard,
@@ -1528,6 +1529,18 @@ function confirmedText(event: CalendarEvent, hint: boolean): string {
     : text;
 }
 
+// การ์ดนัดหมายที่ส่งให้ลูกค้าเมื่อแอดมินยืนยัน altText คือข้อความเดิม (แจ้งเตือนบนมือถือและแชตที่เปิดการ์ดไม่ได้)
+async function confirmedMessage(event: CalendarEvent, hint: boolean): Promise<Message> {
+  const start = event.start?.dateTime ?? "";
+  const props = event.extendedProperties?.private ?? {};
+  const row = (await getServices().catch(() => [])).find(({ name }) => name === props.service);
+  const service = row ? serviceLabel(row) : props.service;
+  return appointmentConfirmedCard(
+    { name: props.patientName ?? undefined, date: formatDateLong(start), time: timeLine(start), service: service ?? undefined, hint },
+    confirmedText(event, hint),
+  );
+}
+
 async function requestReschedule(
   service: Service,
   right: string,
@@ -1750,10 +1763,10 @@ export async function describeOpenDay(text: string, now: number): Promise<OpenDa
   return { text: tr(`${day} คลินิกเปิดค่ะ 😊`, `The clinic is open on ${day} 😊`), closed: false, month };
 }
 
-async function notifyCustomer(userId: string | null | undefined, text: string): Promise<boolean> {
+async function notifyCustomer(userId: string | null | undefined, message: string | Message): Promise<boolean> {
   if (!userId) return false;
   try {
-    await getLineClient().pushMessage({ to: userId, messages: [{ type: "text", text }] });
+    await getLineClient().pushMessage({ to: userId, messages: [typeof message === "string" ? { type: "text", text: message } : message] });
     return true;
   } catch (err) {
     console.error(JSON.stringify({
@@ -1769,7 +1782,7 @@ function appointmentDate(start: string): string {
 }
 
 // ส่งข้อความนำ (เช่น ยืนยันนัดแล้ว) ไปพร้อมการ์ดเตือนนัดใน push เดียว นับโควต้าครั้งเดียว
-async function sendReminder(event: CalendarEvent, lead?: string): Promise<boolean> {
+async function sendReminder(event: CalendarEvent, lead?: Message): Promise<boolean> {
   const userId = event.extendedProperties?.private?.lineUserId;
   const start = event.start?.dateTime;
   if (!userId || !start) return false;
@@ -1778,7 +1791,7 @@ async function sendReminder(event: CalendarEvent, lead?: string): Promise<boolea
     await getLineClient().pushMessage({
       to: userId,
       messages: [
-        ...(lead ? [{ type: "text" as const, text: lead }] : []),
+        ...(lead ? [lead] : []),
         inEventLang(event, () => reminderCard(formatWhen(start), event.id)),
       ],
     });
@@ -1921,8 +1934,8 @@ export async function handleAdminPostback(data: string): Promise<Message> {
       await patchEvent(id, { status: "confirmed", colorId: CALENDAR_COLOR_UNCONFIRMED, summary });
       // นัดวันนี้หรือพรุ่งนี้อาจพ้นรอบแจ้งเตือนแล้ว จึงส่งปุ่มยืนยันไปพร้อมข้อความยืนยันนัดทันที
       const soon = appointmentDate(start) <= dateAt(Date.now(), 1);
-      const text = inEventLang(event, () => confirmedText(event, !soon));
-      const sent = soon ? await sendReminder({ ...event, id }, text) : await notifyCustomer(userId, text);
+      const card = await inEventLang(event, () => confirmedMessage(event, !soon));
+      const sent = soon ? await sendReminder({ ...event, id }, card) : await notifyCustomer(userId, card);
       return { type: "text", text: `✅ ยืนยันแล้ว: ${summary}\n${when}${sent ? "" : failNote}` };
     }
 

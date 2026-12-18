@@ -530,8 +530,14 @@ r = await adminPb(okBtn);
 check("admin confirm -> blue + confirmed", events.get(ev.id).status === "confirmed" && events.get(ev.id).colorId === "7");
 check("pending prefix removed", !events.get(ev.id).summary.includes("[รอแอดมิน]"), events.get(ev.id).summary);
 check("staff HN kept", events.get(ev.id).summary.startsWith("690001 "));
-check("far appointment gets no button yet", lastCust().messages[0].type === "text");
-check("customer gets edited time", lastCust().to === "Usecret1" && lastCust().messages[0].text.includes("14:30"), lastCust().messages[0].text);
+{
+  const m = lastCust().messages;
+  const cardText = JSON.stringify(m[0]);
+  check("far appointment: one confirmed card, no attend button yet", m.length === 1 && m[0].type === "flex" && !cardText.includes("a=attend"), cardText.slice(0, 160));
+  check("confirmed card: teal header, patient, date, time, service", m[0].contents.header.backgroundColor === "#269E94" && cardText.includes("✅ ยืนยันนัดหมายเรียบร้อยแล้วค่ะ") && cardText.includes("คุณสมชาย ใจดี") && cardText.includes("เวลา 14:30 น.") && cardText.includes("ขูดหินปูน") && cardText.includes("แล้วพบกันที่ The H Smile ค่ะ"), cardText.slice(0, 400));
+  check("confirmed card: เลื่อนนัด / ยกเลิกนัด buttons", m[0].contents.footer.contents.map((b) => b.action.text).join() === "เลื่อนนัด,ยกเลิกนัด");
+  check("customer gets edited time", lastCust().to === "Usecret1" && m[0].altText.includes("14:30") && m[0].altText.startsWith("ยืนยันนัดหมายเรียบร้อยแล้วค่ะ\nคุณสมชาย ใจดี\n"), m[0].altText);
+}
 const n = custPushes().length;
 r = await adminPb(okBtn);
 check("double confirm safe", r.msg?.text?.includes("ยืนยันไปแล้ว") && custPushes().length === n);
@@ -602,7 +608,7 @@ check("change button triggers handoff text", rem.contents.footer.contents[1].act
 const soon = seed(tmr, "12:00", 15, { status: "tentative", colorId: "8", summary: "[รอแอดมิน] y", extendedProperties: { private: { source: "line", lineUserId: "Usoon" } } });
 cc = custPushes().length;
 r = await adminPb(`a=ok&e=${soon.id}`);
-check("confirm for tomorrow sends confirmed text + button in one push", custPushes().length === cc + 1 && lastCust().messages[0].text?.startsWith("ยืนยันนัดหมายเรียบร้อยแล้วค่ะ\nวัน") && !lastCust().messages[0].text.includes("ก่อนวันนัด") && lastCust().messages[1]?.type === "flex" && lastCust().to === "Usoon", JSON.stringify(lastCust().messages).slice(0, 200));
+check("confirm for tomorrow sends confirmed text + button in one push", custPushes().length === cc + 1 && lastCust().messages[0].altText?.startsWith("ยืนยันนัดหมายเรียบร้อยแล้วค่ะ\nวัน") && !JSON.stringify(lastCust().messages[0]).includes("ก่อนวันนัด") && !lastCust().messages[0].contents.footer && JSON.stringify(lastCust().messages[1]).includes("a=attend") && lastCust().to === "Usoon", JSON.stringify(lastCust().messages).slice(0, 200));
 res = await runCron();
 check("then cron does not repeat it", res.sent === 0);
 
@@ -826,7 +832,7 @@ check("patient sheet read once for all bookings (cached)", patientReads === 1, S
   check("en: admin card stays Thai, flagged 🇬🇧", enCardText.includes("🇬🇧") && enCardText.includes("John Smith +447700900123 ขูดหินปูน สปสช ไลน์ OA") && enCardText.includes("วัน"), enCardText.slice(0, 220));
   const ccEn = custPushes().length;
   await adminPb(enCard.contents.footer.contents[0].action.data);
-  check("en: admin confirm -> customer told in English", custPushes().length === ccEn + 1 && lastCust().to === E && lastCust().messages[0].text?.startsWith("Your appointment is confirmed.\nJohn Smith\n"), JSON.stringify(lastCust().messages[0]).slice(0, 160));
+  check("en: admin confirm -> customer told in English", custPushes().length === ccEn + 1 && lastCust().to === E && lastCust().messages[0].altText?.startsWith("Your appointment is confirmed.\nJohn Smith\n") && JSON.stringify(lastCust().messages[0]).includes("✅ Your appointment is confirmed"), JSON.stringify(lastCust().messages[0]).slice(0, 160));
   // an English FAQ button sends the Thai command as a postback; the answer itself is checked in extra.mjs
   // (settings are still unreadable here, so a FAQ answer would only go to the shadow preview)
   r = await pb("a=faq&l=en&q=จองคิว", enUser);
