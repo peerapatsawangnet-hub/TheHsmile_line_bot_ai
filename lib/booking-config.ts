@@ -12,6 +12,9 @@ export type Service = {
   needsDoctor: boolean;
   acceptsRights: boolean;
   group: string;
+  // category: หมวดบนการ์ดเลือกบริการ (คุณหมอเลือกแบบพับ-เปิด) ว่างทุกแถวคือการ์ดแบบเดิม
+  category: string;
+  categoryEn: string;
   bookingNote: string;
   minDaysAhead: number;
   // ชื่อและข้อความภาษาอังกฤษ (service_en, group_en, booking_note_en) ว่างคือใช้ภาษาไทย / ไม่ต่อข้อความ
@@ -82,6 +85,8 @@ export async function getServices(): Promise<Service[]> {
       needsDoctor: row.needs_doctor?.trim().toUpperCase() !== "FALSE",
       acceptsRights: row.accepts_rights?.trim().toUpperCase() !== "FALSE",
       group: row.group?.trim() ?? "",
+      category: row.category?.trim() ?? "",
+      categoryEn: row.category_en?.trim() ?? "",
       bookingNote: row.booking_note?.trim() ?? "",
       minDaysAhead: Math.max(0, Math.floor(Number(row.min_days_ahead?.trim() || 0)) || 0),
       nameEn: row.service_en?.trim() ?? "",

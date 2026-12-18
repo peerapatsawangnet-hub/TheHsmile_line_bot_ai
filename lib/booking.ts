@@ -30,6 +30,7 @@ import {
   choiceCard,
   detailsCard,
   reminderCard,
+  serviceSectionsCard,
   withCardNote,
 } from "./flex-cards";
 import type { Slots } from "./gemini";
@@ -358,27 +359,62 @@ function existingBookingMessage(event: CalendarEvent): Message {
 class NoServicesError extends Error {}
 
 // note คือบรรทัดที่เติมด้านบนคำถาม
-async function askService(prefill: Prefill = {}, only?: Service[], note = ""): Promise<Message> {
+// แท็บบริการมีคอลัมน์ category: การ์ดแบ่งหมวด เปิด 2 หมวดแรกไว้ (คุณหมอเลือก) หมวดอื่นพับ กดชื่อหมวดแล้วเปิดหมวดนั้น (a=cat)
+const DEFAULT_OPEN_SECTIONS = 2;
+
+function sectionsCard(services: Service[], entries: { category: string; button: ChoiceButton }[], prefill: Prefill, openCategory: string): Message {
+  const order: string[] = [];
+  for (const { category } of entries) if (!order.includes(category)) order.push(category);
+  // บริการที่ไม่ได้ใส่หมวดไปอยู่หมวดสุดท้าย
+  const keys = [...order.filter(Boolean), ...(order.includes("") ? [""] : [])];
+  const titleOf = (key: string) => {
+    if (!key) return tr("อื่น ๆ", "Others");
+    const en = services.find((service) => service.category === key && service.categoryEn)?.categoryEn;
+    return (isEn() && en) || key;
+  };
+  const isOpen = (key: string, index: number) =>
+    openCategory ? key === (openCategory === "-" ? "" : openCategory) : index < DEFAULT_OPEN_SECTIONS;
+  return serviceSectionsCard(
+    keys.map((key, index) => ({
+      title: titleOf(key),
+      buttons: entries.filter(({ category }) => category === key).map(({ button }) => button),
+      open: isOpen(key, index),
+      toggle: postbackData({ a: "cat", c: key || "-", ...prefillParams(prefill) }),
+    })),
+    { label: otherServiceLabel(), data: "", displayText: otherServiceText(), message: true },
+    tr(`หากไม่พบบริการที่ต้องการ โทร. ${CLINIC_PHONE}`, `Can't find your service? Call ${CLINIC_PHONE}`),
+  );
+}
+
+async function askService(prefill: Prefill = {}, only?: Service[], note = "", openCategory = ""): Promise<Message> {
   const services = only ?? await getServices();
   if (services.length === 0) {
     console.error(JSON.stringify({ tag: "booking_no_services" }));
     throw new NoServicesError("no active services");
   }
-  // บริการที่มี group เดียวกันรวมเป็นปุ่มเดียว อยู่ตำแหน่งของบริการแรกในกลุ่ม
-  const entries: ChoiceButton[] = [];
+  const message = serviceChoiceMessage(services, prefill, openCategory);
+  return note ? withPrefix(note, message) : message;
+}
+
+// การ์ดเลือกบริการจากรายการบริการ (แยกออกมาให้ทดสอบได้โดยไม่อ่าน Sheet)
+export function serviceChoiceMessage(services: Service[], prefill: Prefill = {}, openCategory = ""): Message {
+  // บริการที่มี group เดียวกันรวมเป็นปุ่มเดียว อยู่ตำแหน่งของบริการแรกในกลุ่ม (หมวดของปุ่มกลุ่มคือหมวดของบริการแรก)
+  const sorted: { category: string; button: ChoiceButton }[] = [];
   const groups = new Set<string>();
   for (const service of services) {
-    const { name, group } = service;
+    const { name, group, category } = service;
     if (!group) {
       const shown = serviceLabel(service);
-      entries.push({ label: shown, data: postbackData({ a: "svc", s: name, ...prefillParams(prefill) }), displayText: shown });
+      sorted.push({ category, button: { label: shown, data: postbackData({ a: "svc", s: name, ...prefillParams(prefill) }), displayText: shown } });
     } else if (!groups.has(group)) {
       groups.add(group);
       const shown = groupLabel(services, group);
-      entries.push({ label: shown, data: postbackData({ a: "grp", g: group, ...prefillParams(prefill) }), displayText: shown });
+      sorted.push({ category, button: { label: shown, data: postbackData({ a: "grp", g: group, ...prefillParams(prefill) }), displayText: shown } });
     }
   }
-  const message = choices(
+  if (services.some(({ category }) => category)) return sectionsCard(services, sorted, prefill, openCategory);
+  const entries = sorted.map(({ button }) => button);
+  return choices(
     tr(
       `ต้องการนัดบริการใดคะ หากไม่พบบริการที่ต้องการ พิมพ์ "ขอแอดมิน" หรือโทร ${CLINIC_PHONE} ได้เลยค่ะ 🦷`,
       `Which service would you like to book? If you can't find it, tap "Other service" or call ${CLINIC_PHONE} 🦷`,
@@ -390,7 +426,6 @@ async function askService(prefill: Prefill = {}, only?: Service[], note = ""): P
       { label: otherServiceLabel(), data: "", displayText: otherServiceText(), message: true },
     ],
   );
-  return note ? withPrefix(note, message) : message;
 }
 
 const inBookingWindow = (date: string, now: number) => date >= dateAt(now, 0) && date <= dateAt(now, BOOKING_DAYS_AHEAD);
@@ -417,8 +452,8 @@ async function openOnDate(services: Service[], date: string, now: number): Promi
 // ลูกค้าถามคิวว่างของวันหนึ่ง: ให้เลือกเฉพาะบริการที่ยังจองวันนั้นได้ แล้วไปขั้นเลือกช่วงของวันนั้นเลย
 // ไม่บอกช่วงเวลาว่างรวมบนการ์ด (เจ้าของสั่งเอาออก) เวลาที่ถูกต้องขึ้นกับบริการ จึงบอกหลังเลือกบริการ
 // วันที่อยู่นอกช่วงเปิดจองถามบริการตามปกติ ขั้นหลังเลือกประเภทลูกค้าจะบอกเองว่าไม่มีคิว
-async function askServiceForDate(services: Service[], prefill: Prefill, date: string, now: number): Promise<Message> {
-  if (!inBookingWindow(date, now)) return askService(prefill);
+async function askServiceForDate(services: Service[], prefill: Prefill, date: string, now: number, openCategory = ""): Promise<Message> {
+  if (!inBookingWindow(date, now)) return askService(prefill, undefined, "", openCategory);
   const day = formatDate(`${date}T12:00:00${OFFSET}`);
   const open = await openOnDate(services, date, now);
   if (open.length === 0) {
@@ -430,7 +465,7 @@ async function askServiceForDate(services: Service[], prefill: Prefill, date: st
       `Services not listed below are fully booked on ${day}, or need to be booked further ahead.`,
     )
     : "";
-  return askService(prefill, open, missing);
+  return askService(prefill, open, missing, openCategory);
 }
 
 // เลือกบริการในกลุ่ม เช่น "ครอบฟัน / ทำฟันปลอม" ถ้าลูกค้าถามวันมา แสดงเฉพาะบริการที่วันนั้นจองได้
@@ -782,7 +817,7 @@ function serviceFromEvent(event: CalendarEvent): Service | null {
   const name = event.extendedProperties?.private?.service;
   const minutes = (Date.parse(event.end?.dateTime ?? "") - Date.parse(event.start?.dateTime ?? "")) / MINUTE_MS;
   if (!name || !(minutes > 0)) return null;
-  return { name, minutes, needsDoctor: true, acceptsRights: true, group: "", bookingNote: "", minDaysAhead: 0, nameEn: "", groupEn: "", bookingNoteEn: "" };
+  return { name, minutes, needsDoctor: true, acceptsRights: true, group: "", category: "", categoryEn: "", bookingNote: "", minDaysAhead: 0, nameEn: "", groupEn: "", bookingNoteEn: "" };
 }
 
 type PrivateProps = Record<string, string | null>;
@@ -1271,7 +1306,7 @@ export async function handleBookingPostback(data: string, userId: string | undef
     }
   }
   // right/visit: ปุ่มจากการ์ดแบบเดิมที่ยังค้างในแชต พาเข้าลำดับใหม่
-  if (!["grp", "svcs", "svc", "right", "visit", "dates", "date", "period", "times", "slot"].includes(action ?? "")) return null;
+  if (!["grp", "cat", "svcs", "svc", "right", "visit", "dates", "date", "period", "times", "slot"].includes(action ?? "")) return null;
 
   try {
     if (!userId) return null;
@@ -1281,6 +1316,11 @@ export async function handleBookingPostback(data: string, userId: string | undef
     const services = await getServices();
     if (action === "svcs") {
       return prefill.date ? await askServiceForDate(services, prefill, prefill.date, now) : await askService(prefill);
+    }
+    // กดชื่อหมวดที่พับอยู่: ส่งการ์ดเดิมที่เปิดหมวดนั้น
+    if (action === "cat") {
+      const open = params.get("c") ?? "";
+      return prefill.date ? await askServiceForDate(services, prefill, prefill.date, now, open) : await askService(prefill, undefined, "", open);
     }
     let service = services.find(({ name }) => name === params.get("s"));
     // เลื่อนนัดของบริการที่ปิดหรือเปลี่ยนชื่อใน Sheet แล้ว: ใช้ข้อมูลจากนัดเดิมของลูกค้าคนนี้เอง

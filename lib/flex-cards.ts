@@ -190,6 +190,77 @@ export function withCardNote(note: string, card: messagingApi.FlexMessage): mess
   };
 }
 
+// การ์ดเลือกบริการแบบแบ่งหมวด (Appointment Menu V.2 ที่คุณหมอเลือก) LINE ไม่มีเมนูพับในการ์ด
+// หมวดที่เปิดแสดงปุ่มบริการ หมวดที่พับแสดงแค่ชื่อ กดชื่อแล้วบอทส่งการ์ดใหม่ที่เปิดหมวดนั้น (postback toggle)
+export type ServiceSection = { title: string; buttons: ChoiceButton[]; open: boolean; toggle: string };
+
+const MENU_BG = "#F2F7F6";
+const SECTION_BORDER = "#D9E5E2";
+
+function sectionBox(section: ServiceSection): messagingApi.FlexBox {
+  const header: messagingApi.FlexBox = {
+    type: "box",
+    layout: "horizontal",
+    spacing: "md",
+    alignItems: "center",
+    contents: [
+      { type: "box", layout: "vertical", width: "4px", height: "20px", backgroundColor: BUTTON_COLOR, cornerRadius: "2px", contents: [] },
+      { type: "text", text: section.title, weight: "bold", size: "md", color: HEADING_COLOR, wrap: true, flex: 1 },
+      { type: "text", text: section.open ? "▴" : "▾", size: "lg", color: BUTTON_COLOR, flex: 0 },
+    ],
+    ...(section.open ? {} : { action: { type: "postback" as const, label: section.title.slice(0, 20), data: section.toggle } }),
+  };
+  return {
+    type: "box",
+    layout: "vertical",
+    spacing: "sm",
+    backgroundColor: "#FFFFFF",
+    cornerRadius: "lg",
+    borderColor: SECTION_BORDER,
+    borderWidth: "1px",
+    paddingAll: "md",
+    contents: section.open ? [header, ...section.buttons.map(choiceButton)] : [header],
+  };
+}
+
+export function serviceSectionsCard(sections: ServiceSection[], other: ChoiceButton, phoneNote: string): messagingApi.FlexMessage {
+  const brand = "THE H SMILE";
+  const title = tr("นัดหมายบริการ", "Book an appointment");
+  const lead = tr("เลือกบริการที่ต้องการนัดหมายได้เลยค่ะ", "Choose the service you'd like to book.");
+  return {
+    type: "flex",
+    altText: `${title}\n${lead}`,
+    contents: {
+      type: "bubble",
+      size: "mega",
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "md",
+        backgroundColor: MENU_BG,
+        contents: [
+          { type: "text", text: brand, weight: "bold", size: "sm", color: BUTTON_COLOR, align: "center" },
+          { type: "text", text: title, weight: "bold", size: "xl", color: HEADING_COLOR, align: "center", wrap: true },
+          { type: "text", text: lead, size: "sm", color: "#5B6B73", align: "center", wrap: true },
+          ...sections.map(sectionBox),
+          {
+            type: "box",
+            layout: "vertical",
+            backgroundColor: "#FFFFFF",
+            cornerRadius: "lg",
+            borderColor: BUTTON_COLOR,
+            borderWidth: "2px",
+            paddingAll: "md",
+            action: { type: "message", label: other.label.slice(0, 20), text: other.displayText },
+            contents: [{ type: "text", text: other.label, weight: "bold", color: BUTTON_COLOR, align: "center", wrap: true }],
+          },
+          { type: "text", text: phoneNote, size: "sm", color: "#5B6B73", align: "center", wrap: true },
+        ],
+      },
+    },
+  };
+}
+
 // ขั้นขอชื่อและเบอร์ (หลังเลือกสิทธิ) แบบที่เจ้าของส่งมา: วันเวลาที่เลือก ชื่อ–นามสกุล + เบอร์ตัวหนา
 // "กรุณาส่งข้อมูลในข้อความเดียว" แดงบนชมพูให้เด่นที่สุด ตัวอย่างในกรอบเทา ปุ่มยกเลิกส่ง "ยกเลิก" ซึ่งปล่อยคิวทันที
 const ALERT_TEXT = "#9F1239";
