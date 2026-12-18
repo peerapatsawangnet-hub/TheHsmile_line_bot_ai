@@ -15,6 +15,8 @@ export type Slots = {
   date_text?: string;
   period?: string;
   time_text?: string;
+  // ชื่อผู้เข้ารับการรักษาที่ลูกค้าพิมพ์มาพร้อมคำขอจอง ใช้ใส่คิวเท่านั้น ไม่ log
+  name?: string;
 };
 
 export type Classification = {
@@ -101,13 +103,14 @@ function parse(raw: string): Classification | null {
     reply: (str(data.reply) ?? "").replace(/\*\*|#|`/g, "").trim(),
     faqQuestion: str(data.faq_question),
     multiplePatients: data.multiple_patients === true,
-    // ไม่เก็บชื่อและเบอร์จาก Gemini: flow จองถามเองหลังกันคิว
+    // ชื่อที่ลูกค้าพิมพ์มาก่อนเลือกเวลาใส่ลงคิวที่กันไว้ (ลูกค้ายืนยันในการ์ดอีกครั้ง) เบอร์บอทอ่านจากข้อความเอง ไม่ใช้ของ Gemini
     slots: {
       service: str(slots.service),
       coverage: str(slots.coverage),
       date_text: str(slots.date_text),
       period: str(slots.period),
       time_text: str(slots.time_text),
+      name: str(slots.name),
     },
   };
 }

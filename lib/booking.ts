@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { messagingApi } from "@line/bot-sdk";
 import { ALL_RIGHTS, BookingHours, getBookingHours, getServices, Service, TimeRange } from "./booking-config";
 import {
@@ -33,6 +34,8 @@ import {
   choiceCard,
   confirmDetailsCard,
   detailsCard,
+  pickPatientCard,
+  politeName,
   reminderCard,
   serviceSectionsCard,
   withCardNote,
@@ -225,10 +228,34 @@ function choices(text: string, items: ChoiceButton[], columns = 1): Message {
   return choiceCard(text, items.slice(0, MAX_QUICK_REPLIES), columns);
 }
 
+// ชื่อและเบอร์ที่ลูกค้าพิมพ์มาก่อนเลือกเวลา เช่น "จองขูดหินปูน สมชาย ใจดี 0812345678" (คู่มือการจอง v2.1)
+// ไม่มีที่เก็บสถานะ จึงพกไปกับปุ่มทุกขั้น (pn, ph) จนกันคิวแล้วใส่ลงคิวนั้น ปุ่มหลังกันคิวไม่พกแล้ว
+// เก็บใน AsyncLocalStorage ของแต่ละ event เหมือนภาษา postback data ไม่ถูก log
+type EarlyDetails = { name?: string; phone?: string };
+const earlyStore = new AsyncLocalStorage<EarlyDetails>();
+const EARLY_NAME_LENGTH = 60;
+const withEarly = <T>(details: EarlyDetails, fn: () => T): T => earlyStore.run(details, fn);
+const earlyDetails = (): EarlyDetails => earlyStore.getStore() ?? {};
+
+function earlyFrom(params: URLSearchParams): EarlyDetails {
+  const name = (params.get("pn") ?? "").trim().slice(0, EARLY_NAME_LENGTH);
+  const phone = params.get("ph") ?? "";
+  return {
+    ...(name ? { name } : {}),
+    ...(/^\+?\d{9,15}$/.test(phone) ? { phone } : {}),
+  };
+}
+
 // ไม่ encode ภาษาไทย เพราะ postback data ยาวได้ไม่เกิน 300 ตัวอักษร
 // ลูกค้าภาษาอังกฤษ: ทุกปุ่มพก l=en ขั้นถัดไปจึงตอบภาษาเดิมโดยไม่ต้องจำ
 export function postbackData(params: Record<string, string>): string {
-  return Object.entries({ ...params, ...(isEn() ? { l: "en" } : {}) })
+  const early = earlyDetails();
+  return Object.entries({
+    ...params,
+    ...(early.name ? { pn: early.name } : {}),
+    ...(early.phone ? { ph: early.phone } : {}),
+    ...(isEn() ? { l: "en" } : {}),
+  })
     .map(([key, value]) => `${key}=${value.replace(/[&=%+]/g, encodeURIComponent)}`)
     .join("&");
 }
@@ -780,15 +807,27 @@ async function holdSlot(
   const [{ bookings, holds }, patients] = await Promise.all([userEvents(userId, now), knownPatients(userId, now)]);
   // คนไข้ที่มีนัดรออยู่แล้วไม่ใช้เป็นค่าเริ่มต้น (แม่มีนัดแล้วกดจองเพิ่ม ให้ลูกหรือคนใหม่ก่อน)
   const booked = new Set(bookings.map((event) => nameKey(event.extendedProperties?.private?.patientName ?? "")));
-  const free = patients.find(({ name }) => !booked.has(nameKey(name)));
-  // ชื่อและเบอร์ที่กรอกไว้ในคิวก่อนหน้า (เช่น เวลาเดิมเต็มตอนกดยืนยัน) มาก่อน ไม่อย่างนั้นใช้คนไข้ที่จองล่าสุดของบัญชีนี้
+  const free = patients.filter(({ name }) => !booked.has(nameKey(name)));
+  // ลำดับ: ชื่อและเบอร์ที่ลูกค้าพิมพ์มาก่อนเลือกเวลา → ที่กรอกไว้ในคิวก่อนหน้า (เช่น เวลาเดิมเต็มตอนกดยืนยัน)
+  // → บัญชีที่รู้จักคนเดียวใช้คนนั้น → หลายคนให้เลือกก่อน (pick) ห้ามเลือกคนล่าสุดให้เอง (คู่มือการจอง v2.1 ข้อ 3)
+  const given = earlyDetails();
   const previous = [...holds]
     .sort((a, b) => Date.parse(b.created ?? "") - Date.parse(a.created ?? ""))
     .map((hold) => hold.extendedProperties?.private ?? {})
     .find((props) => props.name || props.phone);
-  const carry: PrivateProps = previous
-    ? { name: previous.name ?? null, phone: previous.phone ?? null }
-    : { name: free?.name ?? null, phone: free?.phone ?? null };
+  let carry: PrivateProps = { name: null, phone: null };
+  let pick = false;
+  if (given.name || given.phone) {
+    // พิมพ์มาแต่ชื่อของคนไข้ที่บัญชีนี้เคยจองให้ ใช้เบอร์ที่คลินิกยืนยันแล้ว
+    const known = given.name && !given.phone ? patients.find(({ name }) => nameKey(name) === nameKey(given.name ?? "")) : undefined;
+    carry = { name: given.name ?? null, phone: given.phone ?? known?.phone ?? null };
+  } else if (previous) {
+    carry = { name: previous.name ?? null, phone: previous.phone ?? null };
+  } else if (patients.length > 1 && free.length > 0) {
+    pick = true;
+  } else if (free[0]) {
+    carry = { name: free[0].name, phone: free[0].phone };
+  }
 
   // ปุ่มเก่าหรือปุ่มที่แก้เอง: บริการที่ชำระเองใช้สิทธิอื่นไม่ได้
   const right = !service.acceptsRights ? "self" : RIGHTS[chosenRight] && service.rights.includes(chosenRight) ? chosenRight : "";
@@ -815,6 +854,7 @@ async function holdSlot(
         ...(right ? { right } : {}),
         ...(carry.name ? { name: carry.name } : {}),
         ...(carry.phone ? { phone: carry.phone } : {}),
+        ...(pick ? { pick: "1" } : {}),
         // ภาษาของลูกค้า ใช้ตอนกรอกชื่อ แจ้งผลยืนยัน และเตือนนัด
         ...(isEn() ? { lang: "en" } : {}),
       },
@@ -827,7 +867,8 @@ async function holdSlot(
   }
   await Promise.all(holds.map(({ id }) => deleteEvent(id)));
 
-  return nextHoldStep(event);
+  // ชื่อและเบอร์อยู่ในคิวแล้ว ปุ่มของการ์ดถัดไปไม่ต้องพก
+  return withEarly({}, () => nextHoldStep(event));
 }
 
 // ข้อความตามคู่มือการจอง v2.1 ที่เจ้าของส่งมา
@@ -894,7 +935,9 @@ export function maskPhone(phone: string): string {
   return `${phone.startsWith("+") ? "+" : ""}XXX-XXX-${digits.slice(-4)}`;
 }
 
-// คนไข้ที่บัญชี LINE นี้เคยจองให้ (ตัวเอง ลูก คู่สมรส ครอบครัว) จากนัดที่ส่งคำขอแล้วในปฏิทิน ล่าสุดก่อน
+// คนไข้ที่บัญชี LINE นี้เคยจองให้ (ตัวเอง ลูก คู่สมรส ครอบครัว) ล่าสุดก่อน
+// ใช้เฉพาะนัดที่แอดมินยืนยันแล้ว (คู่มือการจอง v2.1: แสดงเฉพาะรายชื่อที่คลินิกตรวจสอบแล้ว) คำขอที่ยังรอไม่นับ
+// ลูกค้าเปลี่ยนเบอร์ในคำขอใหม่ เบอร์ที่จำไว้ยังเป็นเบอร์เดิมจนกว่าแอดมินยืนยันนัดนั้น
 // ชื่อซ้ำใช้เบอร์ของนัดล่าสุด ไม่ลบหรือแก้นัดเก่า ข้อมูลนี้แสดงเฉพาะบัญชี LINE ที่จองเอง
 const HISTORY_DAYS = 730;
 const MAX_PATIENTS = 6;
@@ -908,7 +951,7 @@ async function knownPatients(userId: string, now: number): Promise<Patient[]> {
   const patients: Patient[] = [];
   const seen = new Set<string>();
   const latestFirst = events
-    .filter((event) => event.status !== "cancelled" && !isHold(event))
+    .filter((event) => event.status === "confirmed" && !isHold(event))
     .sort((a, b) => Date.parse(b.start?.dateTime ?? "") - Date.parse(a.start?.dateTime ?? ""));
   for (const event of latestFirst) {
     const { patientName: name, patientPhone: phone } = event.extendedProperties?.private ?? {};
@@ -948,24 +991,69 @@ function confirmCard(event: CalendarEvent): Message {
   ]);
 }
 
+// ข้อความตามคู่มือการจอง v2.1 ที่เจ้าของส่งมา
 const askName = () => choiceCard(
-  tr("กรุณาพิมพ์ชื่อ–นามสกุลของผู้เข้ารับการรักษาค่ะ", "Please type the patient's full name."),
+  tr("ขอชื่อ–นามสกุลของผู้เข้ารับการรักษาด้วยค่ะ", "May we have the patient's full name, please?"),
   [cancelBookingButton()],
 );
 
-const askPhone = (name: string) => choiceCard(
-  tr(`กรุณาพิมพ์เบอร์โทรศัพท์ของคุณ${name} ค่ะ`, `Please type ${name}'s phone number.`),
+const askPhone = (editing: boolean) => choiceCard(
+  editing
+    ? tr("ขอเบอร์โทรศัพท์ใหม่สำหรับติดต่อนัดครั้งนี้ค่ะ", "Please type the new phone number for this appointment.")
+    : tr("ขอเบอร์โทรศัพท์สำหรับติดต่อนัดหมายด้วยค่ะ", "May we have a phone number to contact you about this appointment?"),
   [cancelBookingButton()],
 );
 
-// ขั้นที่ยังขาดของคิวที่กันไว้ ตามลำดับ: สิทธิ → ชื่อและเบอร์ (ถามเฉพาะที่ขาด) → การ์ดยืนยันข้อมูล
+// ลูกค้าพิมพ์มาสองเบอร์ ให้เลือกเบอร์ที่ใช้ติดต่อนัดนี้ ปุ่มส่งเบอร์นั้นเป็นข้อความ (เข้าทางเดียวกับที่พิมพ์เอง)
+const askWhichPhone = (phones: string[]) => choiceCard(
+  tr("ต้องการใช้เบอร์ไหนสำหรับติดต่อนัดหมายคะ", "Which phone number should we use for this appointment?"),
+  [...phones.map((phone): ChoiceButton => ({ label: phone, data: "", displayText: phone, message: true })), cancelBookingButton()],
+);
+
+const staleCardNote = () => tr("ข้อมูลมีการเปลี่ยนแปลง กรุณาตรวจสอบการ์ดล่าสุดค่ะ", "The details have changed. Please check the latest card.");
+
+// การ์ดเลือกว่าครั้งนี้จองให้ใคร: คนไข้ที่บัญชีนี้เคยจองให้ (ยกเว้นคนที่มีนัดรออยู่แล้วและคนที่ exclude) + เพิ่มคนใหม่ + ยกเลิก
+// ไม่มีใครให้เลือกคืน null
+async function patientChooser(event: CalendarEvent, exclude = ""): Promise<Message | null> {
+  const props = event.extendedProperties?.private ?? {};
+  const userId = props.lineUserId ?? "";
+  const now = Date.now();
+  const [patients, bookings] = await Promise.all([knownPatients(userId, now), upcomingBookings(userId, now)]);
+  const booked = new Set(bookings.map((booking) => nameKey(booking.extendedProperties?.private?.patientName ?? "")));
+  const people = patients
+    .map((patient, i) => ({ ...patient, i }))
+    .filter(({ name }) => !booked.has(nameKey(name)) && nameKey(name) !== nameKey(exclude));
+  if (people.length === 0) return null;
+  const start = event.start?.dateTime ?? "";
+  const addLabel = tr("+ เพิ่มผู้เข้ารับการรักษา", "+ Add another patient");
+  return pickPatientCard(
+    formatDateLong(start),
+    timeLine(start),
+    tr("ครั้งนี้ต้องการจองให้ใครคะ", "Who is this appointment for?"),
+    people.map(({ name, i }) => ({
+      label: politeName(name),
+      data: postbackData({ a: "hp", e: event.id, i: String(i) }),
+      displayText: politeName(name),
+    })),
+    [
+      { label: addLabel, data: postbackData({ a: "hp", e: event.id, i: "new" }), displayText: addLabel, secondary: true },
+      { label: tr("ยกเลิกการจอง", "Cancel booking"), data: postbackData({ a: "hx", e: event.id }), displayText: tr("ยกเลิกการจอง", "Cancel booking"), secondary: true },
+    ],
+  );
+}
+
+// ขั้นที่ยังขาดของคิวที่กันไว้ ตามลำดับ: สิทธิ → เลือกคน (บัญชีที่จองให้หลายคน) → ชื่อและเบอร์ (ถามเฉพาะที่ขาด) → การ์ดยืนยันข้อมูล
 // ไม่ถามว่าเคยมาไหม (เจ้าของสั่ง 2026-12) เจ้าหน้าที่ตรวจประวัติเอง
 async function nextHoldStep(event: CalendarEvent): Promise<Message> {
   const props = event.extendedProperties?.private ?? {};
   const start = event.start?.dateTime ?? "";
   if (!RIGHTS[props.right ?? ""]) return rightsCard(event.id, formatWhen(start), await rightsForHold(props));
+  if (props.pick && !props.name && !props.phone) {
+    const chooser = await patientChooser(event);
+    if (chooser) return chooser;
+  }
   if (props.editing === "name" || (props.phone && !props.name)) return askName();
-  if (props.editing === "phone" || (props.name && !props.phone)) return askPhone(props.name ?? "");
+  if (props.editing === "phone" || (props.name && !props.phone)) return askPhone(props.editing === "phone");
   if (!props.name) return detailsPrompt(start);
   return confirmCard(event);
 }
@@ -1066,9 +1154,9 @@ async function answerHold(action: string, params: URLSearchParams, userId: strin
     return nextHoldStep(await updateHold(event, { right }));
   }
   if (action === "hc") {
-    if (params.get("k") !== detailsKey(props) || !props.name || !props.phone || !RIGHTS[props.right ?? ""]) {
-      return nextHoldStep(event);
-    }
+    // การ์ดยืนยันเก่า (กดแก้ไขหรือเลือกคนอื่นไปแล้ว) บอกลูกค้าแล้วส่งการ์ดล่าสุด (คู่มือการจอง v2.1)
+    if (params.get("k") !== detailsKey(props)) return withPrefix(staleCardNote(), await nextHoldStep(event));
+    if (!props.name || !props.phone || !RIGHTS[props.right ?? ""]) return nextHoldStep(event);
     return submitHold(event);
   }
   if (action === "hx") {
@@ -1091,28 +1179,16 @@ async function answerHold(action: string, params: URLSearchParams, userId: strin
     if (f === "name" || f === "phone") return nextHoldStep(await updateHold(event, { editing: f }));
   }
   if (action === "ho" || action === "hp") {
-    const patients = await knownPatients(userId, now);
     const pick = params.get("i") ?? "";
-    if (action === "hp" && patients[Number(pick)] && /^\d+$/.test(pick)) {
-      const { name, phone } = patients[Number(pick)];
-      return nextHoldStep(await updateHold(event, { name, phone, editing: null }));
+    if (action === "hp" && /^\d+$/.test(pick)) {
+      const chosen = (await knownPatients(userId, now))[Number(pick)];
+      if (chosen) return nextHoldStep(await updateHold(event, { name: chosen.name, phone: chosen.phone, editing: null, pick: null }));
     }
-    const others = patients
-      .map((patient, i) => ({ ...patient, i }))
-      .filter(({ name }) => nameKey(name) !== nameKey(props.name ?? ""));
     // เพิ่มคนใหม่: ไม่ลบหรือแก้คนไข้เดิม แค่ล้างชื่อและเบอร์ของคิวนี้แล้วขอข้อมูลใหม่
-    if ((action === "hp" && pick === "new") || others.length === 0) {
-      return nextHoldStep(await updateHold(event, { name: null, phone: null, editing: null }));
-    }
-    const addLabel = tr("+ เพิ่มผู้เข้ารับการรักษา", "+ Add another patient");
-    return choiceCard(tr("ต้องการจองให้ใครคะ", "Who is this appointment for?"), [
-      ...others.map(({ name, phone, i }) => ({
-        label: tr(`คุณ${name} (${maskPhone(phone)})`, `${name} (${maskPhone(phone)})`),
-        data: postbackData({ a: "hp", e: event.id, i: String(i) }),
-        displayText: tr(`คุณ${name}`, name),
-      })),
-      { label: addLabel, data: postbackData({ a: "hp", e: event.id, i: "new" }), displayText: addLabel, secondary: true },
-    ]);
+    const clear = () => updateHold(event, { name: null, phone: null, editing: null, pick: null });
+    if (action === "hp" && pick === "new") return nextHoldStep(await clear());
+    const chooser = await patientChooser(event, props.name ?? "");
+    return chooser ?? nextHoldStep(await clear());
   }
   return nextHoldStep(event);
 }
@@ -1133,12 +1209,18 @@ function requestNotice(
 }
 
 // เบอร์ไทย 0xxxxxxxxx หรือเบอร์ต่างประเทศที่ขึ้นต้นด้วย + (ลูกค้าต่างชาติ) rest คือข้อความที่เหลือ
-function phoneIn(text: string): { phone: string; rest: string } | null {
+// ทุกเบอร์ในข้อความ (ไม่ซ้ำ) ลูกค้าบางคนพิมพ์มาสองเบอร์ บอทถามว่าจะใช้เบอร์ไหน
+export function phonesIn(text: string): { phones: string[]; rest: string } {
   const clean = text.replace(/\s+/g, " ").trim();
-  const match = clean.match(/(?<!\d)0\d(?:[ -]?\d){7,8}(?!\d)/) ?? clean.match(/\+\d(?:[ -]?\d){7,14}(?!\d)/);
-  if (!match) return null;
-  const phone = match[0].startsWith("+") ? `+${match[0].replace(/\D/g, "")}` : match[0].replace(/\D/g, "");
-  return { phone, rest: clean.replace(match[0], " ") };
+  let matches = [...clean.matchAll(/(?<!\d)0\d(?:[ -]?\d){7,8}(?!\d)/g)].map((m) => m[0]);
+  if (matches.length === 0) matches = [...clean.matchAll(/\+\d(?:[ -]?\d){7,14}(?!\d)/g)].map((m) => m[0]);
+  const phones = [...new Set(matches.map((m) => (m.startsWith("+") ? `+${m.replace(/\D/g, "")}` : m.replace(/\D/g, ""))))];
+  return { phones, rest: matches.reduce((rest, m) => rest.replace(m, " "), clean) };
+}
+
+function phoneIn(text: string): { phone: string; rest: string } | null {
+  const { phones, rest } = phonesIn(text);
+  return phones.length > 0 ? { phone: phones[0], rest } : null;
 }
 
 // ข้อความที่ไม่ใช่ชื่อ: คำถาม คำตอบรับ หรือคำสั่ง ใช้กรองเมื่อลูกค้าพิมพ์ชื่ออย่างเดียว (ไม่มีเบอร์มาด้วย)
@@ -1225,6 +1307,13 @@ export async function handleBookingDetails(userId: string | undefined, text: str
         current = await updateHold(current, { right: coverage });
       }
       const hasRight = Boolean(RIGHTS[current.extendedProperties?.private?.right ?? ""]);
+      const { phones, rest } = phonesIn(text);
+      // สองเบอร์: เก็บชื่อที่มาด้วยไว้ก่อน แล้วถามว่าจะใช้เบอร์ไหน (คู่มือการจอง v2.1)
+      if (phones.length > 1 && hasRight) {
+        const typed = props.editing === "phone" ? null : nameIn(rest, false);
+        if (typed) current = await updateHold(current, { name: typed, editing: null, pick: null });
+        return askWhichPhone(phones.slice(0, MAX_QUICK_REPLIES - 1));
+      }
       const found = phoneIn(text);
       // ชื่ออย่างเดียวรับเมื่อถึงขั้นขอข้อมูลแล้ว และกรองคำถามหรือคำตอบรับออก
       const name = nameIn(found ? found.rest : text, !found);
@@ -1239,7 +1328,12 @@ export async function handleBookingDetails(userId: string | undefined, text: str
         const patch: PrivateProps = {};
         if (found) patch.phone = found.phone;
         if (name && (found || (hasRight && !props.name))) patch.name = name;
-        if (Object.keys(patch).length > 0) current = await updateHold(current, patch);
+        // พิมพ์ชื่อคนไข้ที่บัญชีนี้เคยจองให้ (แทนการกดเลือก) ใช้เบอร์ที่คลินิกยืนยันแล้ว
+        if (patch.name && !patch.phone && !props.phone) {
+          const known = (await knownPatients(userId, Date.now())).find((patient) => nameKey(patient.name) === nameKey(patch.name ?? ""));
+          if (known) patch.phone = known.phone;
+        }
+        if (Object.keys(patch).length > 0) current = await updateHold(current, props.pick ? { ...patch, pick: null } : patch);
       }
       if (current !== event) return await nextHoldStep(current);
 
@@ -1270,6 +1364,18 @@ async function failSilently(err: unknown, userId: string | undefined, message: s
 // คืน null เมื่อระบบขัดข้อง (แจ้งแอดมินแล้ว)
 export async function startBooking(userId: string | undefined, text: string, slots: Slots = {}): Promise<Message | null> {
   if (!userId) return null;
+  // "จองขูดหินปูน สมชาย ใจดี 0812345678": เบอร์อ่านจากข้อความเอง ชื่อจาก Gemini (slots.name) พกไปจนกันคิว
+  // พิมพ์มาสองเบอร์ไม่พกเบอร์ ให้ถามตอนกรอกข้อมูล
+  const { phones } = phonesIn(text);
+  const name = slots.name ? nameIn(slots.name, true) : null;
+  const early: EarlyDetails = {
+    ...(name ? { name: name.slice(0, EARLY_NAME_LENGTH) } : {}),
+    ...(phones.length === 1 ? { phone: phones[0] } : {}),
+  };
+  return withEarly(early, () => beginBooking(userId, text, slots));
+}
+
+async function beginBooking(userId: string, text: string, slots: Slots): Promise<Message | null> {
   try {
     const now = Date.now();
     // คิวที่ยังกรอกไม่เสร็จไม่กันการเริ่มจองใหม่ คิวเก่าถูกลบตอนกันคิวใหม่
@@ -1639,9 +1745,13 @@ export async function handleBookingPostback(data: string, userId: string | undef
   }
   // right/visit: ปุ่มจากการ์ดแบบเดิมที่ยังค้างในแชต พาเข้าลำดับใหม่
   if (!["grp", "cat", "svcs", "svc", "right", "visit", "dates", "date", "period", "times", "slot"].includes(action ?? "")) return null;
+  if (!userId) return null;
+  return withEarly(earlyFrom(params), () => flowPostback(action ?? "", params, userId));
+}
 
+// ปุ่มขั้นเลือกบริการ วัน ช่วง และเวลา
+async function flowPostback(action: string, params: URLSearchParams, userId: string): Promise<Message | null> {
   try {
-    if (!userId) return null;
     const now = Date.now();
     const prefill = prefillFrom(params);
     if (action === "grp") return await askGroup(params.get("g") ?? "", prefill, now);

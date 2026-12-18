@@ -214,6 +214,16 @@ export async function run(c) {
   const pmTimes = items(r.msg).filter((a) => /^\d\d:\d\d$/.test(a.label));
   check("prefill date + period -> afternoon suggestions", r.msg?.text?.startsWith("ช่วงบ่ายวัน") && pmTimes.length === 2 && pmTimes.every((a) => a.label >= "12:00" && a.label < "16:00") && items(r.msg).every((a) => a.data.length <= 300), items(r.msg).map((a) => a.label).join());
 
+  // ชื่อและเบอร์ที่พิมพ์มาก่อนเลือกเวลา พกไปกับปุ่มจนกันคิว แล้วได้การ์ดยืนยันเลย (คู่มือการจอง v2.1)
+  const early = "จองขูดหินปูน ล่วงหน้า ทดสอบ 0866666666";
+  plan.set(early, cls("booking", { slots: { service: "ขูดหินปูน", coverage: "สปสช", date_text: be, period: "บ่าย", name: "ล่วงหน้า ทดสอบ" } }));
+  r = await text(early, "Uearly");
+  const earlyTimes = items(r.msg).filter((a) => /^\d\d:\d\d$/.test(a.label));
+  check("details typed first -> time buttons carry them", earlyTimes.length > 0 && earlyTimes.every((a) => { const p = new URLSearchParams(a.data); return p.get("pn") === "ล่วงหน้า ทดสอบ" && p.get("ph") === "0866666666" && a.data.length <= 300; }), items(r.msg).map((a) => a.data).join(" | "));
+  r = await pb(earlyTimes[0].data, c.user("Uearly"));
+  check("details typed first -> confirm card right after the time", r.msg?.text?.includes("จองในนาม คุณล่วงหน้า ทดสอบ\nเบอร์โทรศัพท์ 08X-XXX-6666") && items(r.msg).every((a) => !(a.data ?? "").includes("ph=")), r.msg?.text);
+  await text("ยกเลิก", "Uearly");
+
   plan.set("pre3", cls("booking", { slots: { service: "ไม่มีบริการนี้", date_text: "วันจันทร์20" } }));
   r = await text("pre3", "Upre3");
   check("unknown service -> service list", r.msg?.altText?.startsWith("ต้องการนัดบริการใดคะ"));

@@ -501,7 +501,7 @@ export function confirmDetailsCard(
 ): messagingApi.FlexMessage {
   const title = tr("รายละเอียดการนัดหมาย", "Appointment details");
   const bookingFor = tr("จองในนาม", "Booking for");
-  const shownName = tr(`คุณ${name}`, name);
+  const shownName = politeName(name);
   const phoneLine = tr(`เบอร์โทรศัพท์ ${phone}`, `Phone ${phone}`);
   const ask = tr("ใช่ไหมคะ", "Is this correct?");
   const line = (icon: string, text: string): messagingApi.FlexBox => ({
@@ -535,6 +535,68 @@ export function confirmDetailsCard(
         ],
       },
       footer: { type: "box", layout: "vertical", spacing: "sm", contents: buttonRows(buttons, 1) },
+    },
+  };
+}
+
+// ชื่อที่มีคำนำหน้าอยู่แล้ว (ด.ญ. นาย Mr.) ไม่เติม "คุณ" ซ้ำ ตามรูปในคู่มือการจอง v2.1
+const TITLE_PREFIX = /^(?:คุณ|ด\.\s?[ชญ]\.|เด็ก(?:ชาย|หญิง)|นาย|นาง|น\.ส\.|ดร\.|(?:mr|mrs|ms|miss|dr)\b)/i;
+export const politeName = (name: string): string => (TITLE_PREFIX.test(name) || isEn() ? name : `คุณ${name}`);
+
+// ปุ่มที่ข้อความขึ้นบรรทัดใหม่ได้ ชื่อยาวแสดงครบ (ปุ่มปกติของ LINE ตัดข้อความยาว) หน้าตาเหมือนปุ่มรองสีเทา
+function wrapButton({ label, data, displayText, secondary, message }: ChoiceButton): messagingApi.FlexBox {
+  return {
+    type: "box",
+    layout: "vertical",
+    backgroundColor: secondary ? "#FFFFFF" : SAMPLE_BG,
+    borderColor: "#D1D5DB",
+    borderWidth: secondary ? "1px" : "none",
+    cornerRadius: "md",
+    paddingAll: "md",
+    action: message
+      ? { type: "message", label: label.slice(0, 20), text: displayText }
+      : { type: "postback", label: label.slice(0, 20), data, displayText },
+    contents: [{ type: "text", text: label, weight: "bold", color: "#1F2937", align: "center", wrap: true }],
+  };
+}
+
+// บัญชีที่จองให้หลายคน ถามก่อนว่าครั้งนี้จองให้ใคร (คู่มือการจอง v2.1 ข้อ 3) ไม่เลือกคนล่าสุดให้เอง
+export function pickPatientCard(
+  date: string,
+  time: string,
+  question: string,
+  people: ChoiceButton[],
+  others: ChoiceButton[],
+): messagingApi.FlexMessage {
+  const title = tr("รายละเอียดการนัดหมาย", "Appointment details");
+  const line = (icon: string, text: string): messagingApi.FlexBox => ({
+    type: "box",
+    layout: "horizontal",
+    spacing: "md",
+    contents: [
+      { type: "text", text: icon, flex: 0, size: "lg" },
+      { type: "text", text, size: "lg", color: "#1F2937", wrap: true, flex: 1 },
+    ],
+  });
+  return {
+    type: "flex",
+    altText: [title, `📅 ${date}`, `🕒 ${time}`, question, ...people.map(({ label }) => `• ${label}`)].join("\n"),
+    contents: {
+      type: "bubble",
+      size: "mega",
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "md",
+        contents: [
+          { type: "text", text: title, weight: "bold", size: "xl", color: HEADING_COLOR, wrap: true },
+          line("📅", date),
+          line("🕒", time),
+          { type: "separator", margin: "md" },
+          { type: "text", text: question, size: "md", weight: "bold", color: "#1F2937", wrap: true, margin: "md" },
+        ],
+      },
+      footer: { type: "box", layout: "vertical", spacing: "sm", contents: [...people, ...others].map(wrapButton) },
     },
   };
 }
