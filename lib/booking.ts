@@ -343,22 +343,27 @@ export async function findUserEvents(key: string, userId: string, now: number): 
   return events.filter((event) => event.status !== "cancelled" && !isExpiredHold(event, now));
 }
 
-function existingBookingMessage(event: CalendarEvent): Message {
+// บัญชีเดียวมีหลายนัดได้ (แม่จองให้ลูก เจ้าของสั่ง 2026-12) ปุ่ม "จองนัดเพิ่ม" เริ่มจองใหม่ (a=svcs)
+function existingBookingMessage(event: CalendarEvent, prefill: Prefill = {}): Message {
   // ส่งเป็นข้อความ จึงเข้าคำสั่งตรงเดียวกับที่ลูกค้าพิมพ์เอง
   const when = formatWhen(event.start?.dateTime ?? "");
+  const more = tr("จองนัดเพิ่ม (ให้คนอื่น)", "Book another appointment");
   return choices(
     tr(
-      `คุณลูกค้ามีนัดอยู่แล้ว${when} ค่ะ หากต้องการเปลี่ยนแปลง พิมพ์ "เปลี่ยนนัด" หรือโทร ${CLINIC_PHONE} ได้เลยนะคะ`,
-      `You already have an appointment on ${when}. To change it, tap a button below or call ${CLINIC_PHONE}.`,
+      `คุณลูกค้ามีนัดอยู่แล้ว${when} ค่ะ หากต้องการเปลี่ยนแปลง พิมพ์ "เปลี่ยนนัด" หรือโทร ${CLINIC_PHONE} ได้เลยนะคะ หากต้องการจองให้คนอื่น กด "จองนัดเพิ่ม" ได้เลยค่ะ`,
+      `You already have an appointment on ${when}. To change it, tap a button below or call ${CLINIC_PHONE}. To book for someone else, tap "Book another appointment".`,
     ),
     // ส่งเป็นข้อความคำสั่ง (ไทยหรืออังกฤษ ตามภาษาลูกค้า) จึงเข้าคำสั่งเลื่อน/ยกเลิกนัดเดียวกับที่พิมพ์เอง
-    [["เลื่อนนัด", "Reschedule"], ["ยกเลิกนัด", "Cancel appointment"]].map(([command, en], i) => ({
-      label: tr(command, en),
-      data: "",
-      displayText: tr(command, en),
-      message: true,
-      secondary: i > 0,
-    })),
+    [
+      ...[["เลื่อนนัด", "Reschedule"], ["ยกเลิกนัด", "Cancel appointment"]].map(([command, en], i) => ({
+        label: tr(command, en),
+        data: "",
+        displayText: tr(command, en),
+        message: true,
+        secondary: i > 0,
+      })),
+      { label: more, data: postbackData({ a: "svcs", ...prefillParams(prefill) }), displayText: more, secondary: true },
+    ],
   );
 }
 
@@ -769,8 +774,10 @@ async function holdSlot(
   now: number,
 ): Promise<Message> {
   // คิวที่กันไว้แต่ยังกรอกไม่เสร็จไม่นับเป็นนัด ลูกค้าเปลี่ยนใจกดเวลาใหม่ได้ (ลบคิวเดิมหลังกันคิวใหม่สำเร็จ)
-  const [{ booking, holds }, patients] = await Promise.all([userEvents(userId, now), knownPatients(userId, now)]);
-  if (booking) return existingBookingMessage(booking);
+  const [{ bookings, holds }, patients] = await Promise.all([userEvents(userId, now), knownPatients(userId, now)]);
+  // คนไข้ที่มีนัดรออยู่แล้วไม่ใช้เป็นค่าเริ่มต้น (แม่มีนัดแล้วกดจองเพิ่ม ให้ลูกหรือคนใหม่ก่อน)
+  const booked = new Set(bookings.map((event) => nameKey(event.extendedProperties?.private?.patientName ?? "")));
+  const free = patients.find(({ name }) => !booked.has(nameKey(name)));
   // ชื่อและเบอร์ที่กรอกไว้ในคิวก่อนหน้า (เช่น เวลาเดิมเต็มตอนกดยืนยัน) มาก่อน ไม่อย่างนั้นใช้คนไข้ที่จองล่าสุดของบัญชีนี้
   const previous = [...holds]
     .sort((a, b) => Date.parse(b.created ?? "") - Date.parse(a.created ?? ""))
@@ -778,7 +785,7 @@ async function holdSlot(
     .find((props) => props.name || props.phone);
   const carry: PrivateProps = previous
     ? { name: previous.name ?? null, phone: previous.phone ?? null }
-    : { name: patients[0]?.name ?? null, phone: patients[0]?.phone ?? null };
+    : { name: free?.name ?? null, phone: free?.phone ?? null };
 
   // ปุ่มเก่าหรือปุ่มที่แก้เอง: บริการที่ชำระเองใช้สิทธิอื่นไม่ได้
   const right = !service.acceptsRights ? "self" : RIGHTS[chosenRight] && service.rights.includes(chosenRight) ? chosenRight : "";
@@ -830,10 +837,10 @@ const isHold = (event: CalendarEvent) => Boolean(event.extendedProperties?.priva
 
 // นัดจริงของลูกค้า (ใกล้สุดที่ยังไม่ถึงเวลา) กับคิวที่กันไว้ระหว่างกรอกข้อมูลซึ่งยังไม่หมดเวลา
 // ปฏิทินคืนนัดที่ยังไม่จบด้วย นัดที่เริ่มไปแล้ว (คนไข้มาทำฟันอยู่หรือเพิ่งเสร็จ) ไม่นับ คนไข้จองนัดถัดไปได้เลย
-async function userEvents(userId: string, now: number): Promise<{ booking?: CalendarEvent; holds: CalendarEvent[] }> {
+async function userEvents(userId: string, now: number): Promise<{ booking?: CalendarEvent; bookings: CalendarEvent[]; holds: CalendarEvent[] }> {
   const events = await findUserEvents("lineUserId", userId, now);
   const upcoming = (event: CalendarEvent) => !isHold(event) && Date.parse(event.start?.dateTime ?? "") > now;
-  return { booking: events.find(upcoming), holds: events.filter(isHold) };
+  return { booking: events.find(upcoming), bookings: events.filter(upcoming), holds: events.filter(isHold) };
 }
 
 // บริการที่ปิดหรือเปลี่ยนชื่อใน Sheet ไปแล้ว นัดเดิมยังเลื่อนได้ ใช้ความยาวของนัดเดิมแทน
@@ -1006,6 +1013,21 @@ async function stillFree(event: CalendarEvent, now: number): Promise<boolean> {
 // คิวนี้หมดเวลาตาม holdUntil แล้วถูกลบเหมือนคิวที่ค้างอื่น ๆ หรือถูกลบเมื่อกันคิวใหม่
 async function submitHold(event: CalendarEvent): Promise<Message> {
   const now = Date.now();
+  const props0 = event.extendedProperties?.private ?? {};
+  const twice = (await upcomingBookings(props0.lineUserId ?? "", now)).find((booking) =>
+    nameKey(booking.extendedProperties?.private?.patientName ?? "") === nameKey(props0.name ?? ""));
+  if (twice) {
+    const when = formatWhen(twice.start?.dateTime ?? "");
+    const button = (th: string, en: string, a: string, secondary = false): ChoiceButton =>
+      ({ label: tr(th, en), data: postbackData({ a, e: event.id }), displayText: tr(th, en), secondary });
+    return choices(
+      tr(
+        `คุณ${props0.name} มีนัดอยู่แล้ว${when} ค่ะ หากต้องการเปลี่ยนเวลา พิมพ์ "เลื่อนนัด" ได้เลยนะคะ`,
+        `${props0.name} already has an appointment on ${when}. To change it, type "reschedule".`,
+      ),
+      [button("จองให้บุคคลอื่น", "Book for someone else", "ho"), button("ยกเลิกการจอง", "Cancel booking", "hx", true)],
+    );
+  }
   if (await stillFree(event, now)) return completeBooking(event);
   await patchEvent(event.id, { transparency: "transparent" });
   const props = event.extendedProperties?.private ?? {};
@@ -1249,9 +1271,9 @@ export async function startBooking(userId: string | undefined, text: string, slo
     const now = Date.now();
     // คิวที่ยังกรอกไม่เสร็จไม่กันการเริ่มจองใหม่ คิวเก่าถูกลบตอนกันคิวใหม่
     const { booking } = await userEvents(userId, now);
-    if (booking) return existingBookingMessage(booking);
-
     const prefill = prefillFromSlots(slots, now, text);
+    if (booking) return existingBookingMessage(booking, prefill);
+
     const services = await getServices();
     // ชื่อกลุ่มตรงพอดีมาก่อน ไม่อย่างนั้น "ครอบฟัน / ทำฟันปลอม" จะไปตรงบางส่วนกับบริการ "ครอบฟัน"
     const groupNames = [...new Set(services.map((s) => s.group).filter(Boolean))];
@@ -1289,18 +1311,48 @@ async function upcomingBookings(userId: string, now: number): Promise<CalendarEv
 
 // ลูกค้าเลือกวันเวลาใหม่เอง ใช้บริการ สิทธิ และชื่อจากนัดเดิม นัดเดิมอยู่จนกว่าแอดมินยืนยันนัดใหม่
 // คืน null เมื่อไม่พบนัดที่จองผ่าน LINE หรือระบบขัดข้อง ให้ผู้เรียกส่งต่อแอดมินแบบเดิม
-export async function startReschedule(userId: string | undefined): Promise<Message | null> {
+// นัดที่ยังเลื่อนหรือยกเลิกได้: ไม่ใช่คำขอเลื่อนที่รอแอดมิน ไม่มีคำขอเลื่อนค้างอยู่ และไม่ได้ขอยกเลิกไว้
+function changeable(bookings: CalendarEvent[]): CalendarEvent[] {
+  const replaced = new Set(bookings.map((event) => event.extendedProperties?.private?.replaces).filter(Boolean));
+  return bookings.filter((event) => {
+    const props = event.extendedProperties?.private ?? {};
+    return !props.replaces && !props.cancelRequested && !replaced.has(event.id);
+  });
+}
+
+// หลายนัด: ให้เลือกก่อนว่าหมายถึงนัดไหน ปุ่มบอกวันเวลาและชื่อคนไข้ (นัดเก่าที่ไม่ได้เก็บชื่อใช้ชื่อบริการ)
+function pickBookingCard(question: string, bookings: CalendarEvent[], action: string): Message {
+  return choices(question, bookings.slice(0, MAX_QUICK_REPLIES).map((event) => {
+    const start = event.start?.dateTime ?? "";
+    const props = event.extendedProperties?.private ?? {};
+    const who = props.patientName ? tr(`คุณ${props.patientName}`, props.patientName) : props.service ?? "";
+    const text = `${shortDate(start)} ${formatTime(start)} ${who}`;
+    return { label: text, data: postbackData({ a: action, e: event.id }), displayText: text };
+  }));
+}
+
+export async function startReschedule(userId: string | undefined, pickedId = ""): Promise<Message | null> {
   if (!userId) return null;
   try {
     const now = Date.now();
     const bookings = await upcomingBookings(userId, now);
-    const pending = bookings.find((event) => event.extendedProperties?.private?.replaces);
-    if (pending) return pendingRescheduleMessage(pending);
-
-    const [original] = bookings;
-    // ยังไม่มีนัดจริง มีแค่คิวที่กันไว้ระหว่างกรอกข้อมูล: ปล่อยคิวนั้นแล้วให้เลือกวันใหม่ของบริการเดิม
-    if (!original) return await restartHold(userId, now);
-    if (original.extendedProperties?.private?.cancelRequested) return pendingCancelMessage(original);
+    const open = changeable(bookings);
+    if (open.length > 1 && !pickedId) {
+      return pickBookingCard(tr("ต้องการเลื่อนนัดไหนคะ", "Which appointment would you like to move?"), open, "rs");
+    }
+    const original = pickedId ? open.find(({ id }) => id === pickedId) : open[0];
+    // ปุ่มบนการ์ดเลือกนัดเก่า: นัดนั้นถูกเลื่อน ยกเลิก หรือผ่านไปแล้ว
+    if (pickedId && !original) {
+      return { type: "text", text: tr(`ไม่พบนัดนี้ค่ะ กรุณาโทร ${CLINIC_PHONE} นะคะ 🙏`, `We couldn't find this appointment. Please call ${CLINIC_PHONE} 🙏`) };
+    }
+    if (!original) {
+      const pending = bookings.find((event) => event.extendedProperties?.private?.replaces);
+      if (pending) return pendingRescheduleMessage(pending);
+      const cancelling = bookings.find((event) => event.extendedProperties?.private?.cancelRequested);
+      if (cancelling) return pendingCancelMessage(cancelling);
+      // ยังไม่มีนัดจริง มีแค่คิวที่กันไว้ระหว่างกรอกข้อมูล: ปล่อยคิวนั้นแล้วให้เลือกวันใหม่ของบริการเดิม
+      return await restartHold(userId, now);
+    }
     const props = original.extendedProperties?.private ?? {};
     const service = (await getServices()).find(({ name }) => name === props.service) ?? serviceFromEvent(original);
     if (!service) return null;
@@ -1356,12 +1408,19 @@ function pendingCancelMessage(event: CalendarEvent): Message {
 
 // ถามย้ำก่อนส่งคำขอยกเลิก กันลูกค้าพิมพ์หรือกดพลาด
 // คืน null เมื่อไม่พบนัดที่จองผ่าน LINE หรือระบบขัดข้อง ให้ผู้เรียกส่งต่อแอดมินแบบเดิม
-export async function startCancel(userId: string | undefined): Promise<Message | null> {
+export async function startCancel(userId: string | undefined, pickedId = ""): Promise<Message | null> {
   if (!userId) return null;
   try {
     const now = Date.now();
-    const event = (await upcomingBookings(userId, now))
-      .find((e) => !e.extendedProperties?.private?.replaces);
+    const bookings = (await upcomingBookings(userId, now)).filter((e) => !e.extendedProperties?.private?.replaces);
+    const open = bookings.filter((e) => !e.extendedProperties?.private?.cancelRequested);
+    if (open.length > 1 && !pickedId) {
+      return pickBookingCard(tr("ต้องการยกเลิกนัดไหนคะ", "Which appointment would you like to cancel?"), open, "cq");
+    }
+    const event = pickedId ? open.find(({ id }) => id === pickedId) : open[0] ?? bookings[0];
+    if (pickedId && !event) {
+      return { type: "text", text: tr(`ไม่พบนัดนี้ค่ะ กรุณาโทร ${CLINIC_PHONE} นะคะ 🙏`, `We couldn't find this appointment. Please call ${CLINIC_PHONE} 🙏`) };
+    }
     if (!event) {
       // ยังไม่มีนัดจริง มีแค่คิวที่กันไว้ระหว่างกรอกข้อมูล: ปล่อยคิวนั้นเลย ไม่ต้องรอแอดมิน
       const { holds } = await userEvents(userId, now);
@@ -1490,7 +1549,7 @@ async function requestReschedule(
   ) {
     return { type: "text", text: tr(`ไม่พบนัดเดิมค่ะ กรุณาโทร ${CLINIC_PHONE} นะคะ 🙏`, `We couldn't find your current appointment. Please call ${CLINIC_PHONE} 🙏`) };
   }
-  const pending = (await upcomingBookings(userId, now)).find((event) => event.extendedProperties?.private?.replaces);
+  const pending = (await upcomingBookings(userId, now)).find((event) => event.extendedProperties?.private?.replaces === replaces);
   if (pending) return pendingRescheduleMessage(pending);
 
   const slots = await slotsForDate(service, date, now);
@@ -1548,6 +1607,12 @@ export async function handleBookingPostback(data: string, userId: string | undef
     } catch (err) {
       return failSilently(err, userId, "(กดปุ่มยกเลิกนัด)");
     }
+  }
+  // เลือกนัดที่จะเลื่อน (rs) หรือยกเลิก (cq) เมื่อบัญชีมีหลายนัด
+  if (action === "rs" || action === "cq") {
+    if (!userId) return null;
+    const id = params.get("e") ?? "";
+    return action === "rs" ? startReschedule(userId, id) : startCancel(userId, id);
   }
   if (HOLD_ACTIONS.has(action ?? "")) {
     if (!userId) return null;

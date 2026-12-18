@@ -482,7 +482,7 @@ const [okBtn] = card.messages[0].contents.footer.contents.map((c) => c.action.da
 r = await text("จองคิว");
 check("second booking blocked", r.msg?.text?.includes("มีนัดอยู่แล้ว"), r.msg?.text);
 const qr = items(r.msg).map((a) => `${a.type}:${a.text}`).join();
-check("existing booking offers เลื่อนนัด / ยกเลิกนัด buttons", qr === "message:เลื่อนนัด,message:ยกเลิกนัด", qr);
+check("existing booking offers เลื่อนนัด / ยกเลิกนัด / จองนัดเพิ่ม", qr === "message:เลื่อนนัด,message:ยกเลิกนัด,postback:undefined" && items(r.msg)[2].label === "จองนัดเพิ่ม (ให้คนอื่น)" && items(r.msg)[2].data.startsWith("a=svcs"), qr);
 const pushCount = pushes.length;
 r = await text("เลื่อนนัด");
 const reDates = items(r.msg);
@@ -731,6 +731,43 @@ check("patient sheet read once for all bookings (cached)", patientReads === 1, S
   check("fam: new time keeps the chosen patient, old hold removed", r.msg?.text?.includes("จองในนาม คุณแม่ ทดสอบ") && events.get(firstHold.id).status === "cancelled" && mine().filter((e) => e.extendedProperties.private.awaitingDetailsFor).length === 1, r.msg?.text);
   r = await pb(items(r.msg).find((a) => a.label === "ยกเลิกการจอง").data, fu);
   check("fam: cancel button releases the hold", r.msg?.text === "ยกเลิกการจองคิวแล้วค่ะ 🙏" && !holdOf() && pushes.length === pa, r.msg?.text);
+}
+// ---- one LINE account, several appointments: a mother books for her child while her own is still pending
+{
+  const M = "Umom", mu = user(M);
+  const mslot = (t) => pb(q({ a: "slot", s: "ขูดหินปูน", r: "gold", d: dnDay, p: "eve", t: String(t) }), mu);
+  r = await mslot(17 * 60);
+  r = await text("แม่ มัลติ 0866666666", M);
+  r = await pb(items(r.msg)[0].data, mu);
+  const momEv = live().find((e) => e.extendedProperties?.private?.lineUserId === M && e.extendedProperties.private.patientName === "แม่ มัลติ");
+  check("multi: mother's request sent", r.msg?.text?.startsWith("ได้รับคำขอนัดหมายแล้วค่ะ\nคุณแม่ มัลติ") && momEv, r.msg?.text);
+  r = await text("จองคิว", M);
+  const more = items(r.msg).find((a) => a.label === "จองนัดเพิ่ม (ให้คนอื่น)");
+  check("multi: จองคิว with a booking -> can book another", r.msg?.text?.includes("มีนัดอยู่แล้ว") && more, r.msg?.text);
+  r = await pb(more.data, mu);
+  check("multi: จองนัดเพิ่ม -> service card", r.msg?.altText?.startsWith("ต้องการนัดบริการใดคะ") || r.msg?.text?.startsWith("ต้องการนัดบริการใดคะ"), r.msg?.altText ?? r.msg?.text);
+  r = await mslot(17 * 60 + 15);
+  check("multi: second hold does not default to the mother who already has one", r.msg?.text?.startsWith("รายละเอียดการนัดหมาย\n📅 ") && r.msg.text.includes("กรุณาส่งข้อมูลในข้อความเดียว"), r.msg?.text);
+  const pm = pushes.length;
+  r = await text("แม่ มัลติ 0866666666", M);
+  r = await pb(items(r.msg)[0].data, mu);
+  check("multi: same patient twice -> told, nothing sent", r.msg?.text?.startsWith("คุณแม่ มัลติ มีนัดอยู่แล้ววัน") && items(r.msg).map((a) => a.label).join() === "จองให้บุคคลอื่น,ยกเลิกการจอง" && pushes.length === pm, r.msg?.text);
+  r = await pb(items(r.msg)[0].data, mu);
+  r = await text("ลูก มัลติ 0877777777", M);
+  r = await pb(items(r.msg)[0].data, mu);
+  const kidEv = live().find((e) => e.extendedProperties?.private?.lineUserId === M && e.extendedProperties.private.patientName === "ลูก มัลติ");
+  check("multi: child's request sent, mother's kept", r.msg?.text?.startsWith("ได้รับคำขอนัดหมายแล้วค่ะ\nคุณลูก มัลติ") && kidEv && events.get(momEv.id).status !== "cancelled", r.msg?.text);
+  r = await text("เลื่อนนัด", M);
+  const rsBtns = items(r.msg);
+  check("multi: เลื่อนนัด -> pick which appointment", r.msg?.text === "ต้องการเลื่อนนัดไหนคะ" && rsBtns.length === 2 && rsBtns[0].label.includes("คุณแม่ มัลติ") && rsBtns[1].label.includes("คุณลูก มัลติ"), `${r.msg?.text} | ${rsBtns.map((a) => a.label).join()}`);
+  r = await pb(rsBtns[1].data, mu);
+  check("multi: picked child's appointment -> new dates for it", r.msg?.text?.startsWith("นัดเดิมของคุณคือวัน") && items(r.msg).filter((a) => a.data).every((a) => new URLSearchParams(a.data).get("x") === kidEv.id), r.msg?.text);
+  check("multi: another account cannot pick", (await pb(rsBtns[1].data, user("Ustranger"))).msg?.text?.startsWith("ไม่พบนัดนี้"));
+  r = await text("ยกเลิกนัด", M);
+  const cqBtns = items(r.msg);
+  check("multi: ยกเลิกนัด -> pick which appointment", r.msg?.text === "ต้องการยกเลิกนัดไหนคะ" && cqBtns.length === 2, r.msg?.text);
+  r = await pb(cqBtns[1].data, mu);
+  check("multi: picked child's appointment -> asks to confirm that one", r.msg?.text?.startsWith("ต้องการยกเลิกนัดวัน") && items(r.msg)[0].data === `a=cancel&e=${kidEv.id}`, r.msg?.text);
 }
 // ---- seen live: a queue held but not finished (no name yet), then the customer taps another time,
 // เลื่อนนัด or ยกเลิกนัด. The unfinished hold must not count as a booking or be sent to admin.
