@@ -1689,15 +1689,37 @@ export async function handleBookingPostback(data: string, userId: string | undef
 // นัดที่จองผ่าน LINE ในช่วงเปิดจอง นัดที่แอดมินลงเองไม่มี LINE ID จึงหาไม่เจอ
 export async function describeNextAppointment(userId: string, now: number): Promise<string | null> {
   const limit = Date.parse(endOfDay(dateAt(now, BOOKING_DAYS_AHEAD)));
-  const [next] = (await findUserEvents("lineUserId", userId, now))
+  const bookings = (await findUserEvents("lineUserId", userId, now))
     .filter((event) => {
       const start = Date.parse(event.start?.dateTime ?? "");
       return !event.extendedProperties?.private?.awaitingDetailsFor && start > now && start <= limit;
     })
     .sort((a, b) => Date.parse(a.start?.dateTime ?? "") - Date.parse(b.start?.dateTime ?? ""));
-  if (!next) return null;
-  const when = formatWhen(next.start?.dateTime ?? "");
-  return tr(`นัดของคุณคือ${when} ค่ะ 😊`, `Your appointment is on ${when} 😊`);
+  if (bookings.length === 0) return null;
+  // บัญชีเดียวมีนัดของหลายคนได้ จึงบอกทุกนัดพร้อมชื่อคนไข้และสถานะที่ยังรออยู่ (เจ้าของสั่ง 2026-12)
+  const status = (event: CalendarEvent) => {
+    const props = event.extendedProperties?.private ?? {};
+    if (props.cancelRequested) return tr(" (ขอยกเลิกแล้ว รอเจ้าหน้าที่ยืนยัน)", " (cancellation waiting for staff)");
+    if (props.replaces) return tr(" (ขอเลื่อนมาเวลานี้ รอเจ้าหน้าที่ยืนยัน)", " (requested new time, waiting for staff)");
+    if (event.status === "tentative") return tr(" (รอเจ้าหน้าที่ยืนยัน)", " (waiting for staff to confirm)");
+    return "";
+  };
+  const who = (event: CalendarEvent) => event.extendedProperties?.private?.patientName ?? "";
+  if (bookings.length === 1) {
+    const [next] = bookings;
+    const when = formatWhen(next.start?.dateTime ?? "");
+    const name = who(next);
+    return tr(
+      `นัดของ${name ? `คุณ${name} ` : "คุณ"}คือ${when}${status(next)} ค่ะ 😊`,
+      `${name ? `${name}'s appointment` : "Your appointment"} is on ${when}${status(next)} 😊`,
+    );
+  }
+  const lines = bookings.map((event) => {
+    const name = who(event);
+    const when = formatWhen(event.start?.dateTime ?? "");
+    return `• ${name ? tr(`คุณ${name}: `, `${name}: `) : ""}${when}${status(event)}`;
+  });
+  return tr(`คุณลูกค้ามี ${bookings.length} นัดค่ะ 😊\n`, `You have ${bookings.length} appointments 😊\n`) + lines.join("\n");
 }
 
 // "4, 11 และ 18" / "4, 11 and 18"

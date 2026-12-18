@@ -278,7 +278,11 @@ export async function run(c) {
   r = await text("นัดกี่โมงคะ", "Usecret1");
   const mine = c.live().filter((e) => e.extendedProperties?.private?.lineUserId === "Usecret1" && Date.parse(e.start.dateTime) > Date.now()).sort((a, b) => Date.parse(a.start.dateTime) - Date.parse(b.start.dateTime))[0];
   const hhmm = new Date(Date.parse(mine.start.dateTime) + 7 * 3600e3).toISOString().slice(11, 16);
-  check("appointment query -> time from calendar", r.msg?.text?.startsWith("นัดของคุณคือวัน") && r.msg.text.includes(`เวลา ${hhmm} น. ค่ะ`), r.msg?.text);
+  check("appointment query -> time from calendar, with the patient's name", /^นัดของคุณสมชาย ใจดี คือวัน/.test(r.msg?.text ?? "") && r.msg.text.includes(`เวลา ${hhmm} น. ค่ะ`), r.msg?.text);
+  // one account, two patients (booked in run.mjs): every appointment listed with names and what is still pending
+  plan.set("มีกี่นัด", cls("appointment_query"));
+  r = await text("มีกี่นัด", "Umom");
+  check("appointment query, several -> all listed with names", /^คุณลูกค้ามี 2 นัดค่ะ 😊\n• คุณแม่ มัลติ: วัน\S+ที่ \d{1,2} \S+ เวลา 17:00 น\. \(รอเจ้าหน้าที่ยืนยัน\)\n• คุณลูก มัลติ: วัน\S+ที่ \d{1,2} \S+ เวลา 17:15 น\. \(รอเจ้าหน้าที่ยืนยัน\)$/.test(r.msg?.text ?? ""), r.msg?.text);
   r = await text("นัดกี่โมงคะ", "Unone");
   check("appointment not found -> silent + admin", r.msg === null && lastAdmin()?.text?.includes("เรื่อง: ถามเวลานัด (ไม่พบนัดในระบบ)"));
 
