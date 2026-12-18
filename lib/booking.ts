@@ -24,6 +24,8 @@ import { AdminNotice, hasAdminChannel, sendToAdmin } from "./admin-channel";
 import {
   AdminCardAction,
   appointmentConfirmedCard,
+  AppointmentItem,
+  appointmentsCard,
   BOOKING_CARD_NOTE,
   bookingActions,
   bookingRequestCard,
@@ -1687,7 +1689,9 @@ export async function handleBookingPostback(data: string, userId: string | undef
 }
 
 // นัดที่จองผ่าน LINE ในช่วงเปิดจอง นัดที่แอดมินลงเองไม่มี LINE ID จึงหาไม่เจอ
-export async function describeNextAppointment(userId: string, now: number): Promise<string | null> {
+// ส่งเป็นการ์ด (เจ้าของสั่ง 2026-12) altText คือข้อความเดิม แสดงในแจ้งเตือนและแชตที่เปิดการ์ดไม่ได้
+const MAX_APPOINTMENTS_ON_CARD = 6;
+export async function describeNextAppointment(userId: string, now: number): Promise<Message | null> {
   const limit = Date.parse(endOfDay(dateAt(now, BOOKING_DAYS_AHEAD)));
   const bookings = (await findUserEvents("lineUserId", userId, now))
     .filter((event) => {
@@ -1705,6 +1709,29 @@ export async function describeNextAppointment(userId: string, now: number): Prom
     return "";
   };
   const who = (event: CalendarEvent) => event.extendedProperties?.private?.patientName ?? "";
+  const services = await getServices().catch(() => []);
+  const items: AppointmentItem[] = bookings.slice(0, MAX_APPOINTMENTS_ON_CARD).map((event) => {
+    const start = event.start?.dateTime ?? "";
+    const props = event.extendedProperties?.private ?? {};
+    const row = services.find(({ name }) => name === props.service);
+    const pending = status(event).trim().replace(/^\(|\)$/g, "");
+    return {
+      name: who(event) || undefined,
+      date: formatDateLong(start),
+      time: timeLine(start),
+      service: (row ? serviceLabel(row) : props.service) ?? undefined,
+      status: pending ? `⏳ ${pending}` : tr("✅ ยืนยันแล้ว", "✅ Confirmed"),
+      tone: props.cancelRequested ? "stop" : pending ? "wait" : "ok",
+    };
+  });
+  return appointmentsCard(items, appointmentsText(bookings, status, who));
+}
+
+function appointmentsText(
+  bookings: CalendarEvent[],
+  status: (event: CalendarEvent) => string,
+  who: (event: CalendarEvent) => string,
+): string {
   if (bookings.length === 1) {
     const [next] = bookings;
     const when = formatWhen(next.start?.dateTime ?? "");

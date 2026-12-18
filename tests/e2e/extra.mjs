@@ -283,6 +283,13 @@ export async function run(c) {
   plan.set("มีกี่นัด", cls("appointment_query"));
   r = await text("มีกี่นัด", "Umom");
   check("appointment query, several -> all listed with names", /^คุณลูกค้ามี 2 นัดค่ะ 😊\n• คุณแม่ มัลติ: วัน\S+ที่ \d{1,2} \S+ เวลา 17:00 น\. \(รอเจ้าหน้าที่ยืนยัน\)\n• คุณลูก มัลติ: วัน\S+ที่ \d{1,2} \S+ เวลา 17:15 น\. \(รอเจ้าหน้าที่ยืนยัน\)$/.test(r.msg?.text ?? ""), r.msg?.text);
+  {
+    const card = JSON.stringify(r.msg ?? "");
+    const boxes = r.msg?.contents?.body?.contents ?? [];
+    check("appointment query -> card: header with count, one box per appointment", r.msg?.type === "flex" && r.msg.contents.header.backgroundColor === "#269E94" && card.includes("📋 นัดหมายของคุณ (2 นัด)") && boxes.length === 2 && JSON.stringify(boxes[0]).includes("คุณแม่ มัลติ") && JSON.stringify(boxes[1]).includes("คุณลูก มัลติ"), card.slice(0, 300));
+    check("appointment query -> card: date with year, time, service, pending status", /วัน\S+ที่ \d{1,2} \S+ 25\d\d/.test(JSON.stringify(boxes[0])) && JSON.stringify(boxes[0]).includes("เวลา 17:00 น.") && JSON.stringify(boxes[0]).includes("ขูดหินปูน") && JSON.stringify(boxes[0]).includes("⏳ รอเจ้าหน้าที่ยืนยัน"), JSON.stringify(boxes[0]).slice(0, 300));
+    check("appointment query -> card: เลื่อนนัด / ยกเลิกนัด", r.msg.contents.footer.contents.map((b) => b.action.text).join() === "เลื่อนนัด,ยกเลิกนัด");
+  }
   r = await text("นัดกี่โมงคะ", "Unone");
   check("appointment not found -> silent + admin", r.msg === null && lastAdmin()?.text?.includes("เรื่อง: ถามเวลานัด (ไม่พบนัดในระบบ)"));
 

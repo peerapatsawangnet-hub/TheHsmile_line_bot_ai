@@ -223,7 +223,7 @@ async function act(decision: Decision, userId: string, replyToken: string, messa
     }
     case "appointment": {
       const answer = isBookingEnabled() ? await withinLookupBudget(describeNextAppointment(userId, now)) : null;
-      if (answer) return sendReply(replyToken, text(answer));
+      if (answer) return sendReply(replyToken, answer);
       return notifyAdmin(userId, "ถามเวลานัด (ไม่พบนัดในระบบ)", message);
     }
     case "doctor": {
