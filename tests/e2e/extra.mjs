@@ -66,17 +66,17 @@ export async function run(c) {
   r = await pb(items(r.msg).find((a) => a.label === "10:45").data, c.user(U));
   check("reg 5 hold + rights text", /^กันคิววัน.+ เวลา 10:45 น\. ไว้ให้แล้วค่ะ\nใช้สิทธิการรักษาแบบไหนคะ$/.test(r.msg?.text ?? ""), r.msg?.text);
   r = await pb(items(r.msg).find((a) => a.label === "สปสช (สิทธิบัตรทอง)").data, c.user(U));
-  check("reg 6 name text", r.msg?.type === "flex" && /^รายละเอียดการนัดหมาย\n📅 วัน\S+ที่ \d{1,2} \S+\n🕒 เวลา 10:45 น\.\n/.test(r.msg.text) && r.msg.text.includes("🔴 กรุณาส่งข้อมูลในข้อความเดียว") && !r.msg.text.includes("เจ้าหน้าที่จะบันทึก") && r.msg.contents.footer.contents[0].action.text === "ยกเลิก", r.msg?.text);
+  check("reg 6 name text", r.msg?.type === "flex" && /^รายละเอียดการนัดหมาย\n📅 วัน\S+ที่ \d{1,2} \S+ 25\d\d\n🕒 เวลา 10:45 น\.\n/.test(r.msg.text) && r.msg.text.includes("🔴 กรุณาส่งข้อมูลในข้อความเดียว") && !r.msg.text.includes("เจ้าหน้าที่จะบันทึก") && r.msg.contents.footer.contents[0].action.text === "ยกเลิก", r.msg?.text);
   r = await text("ทดสอบ ระบบ 0800000000", U);
-  check("reg 7 visit text (not in patient list)", r.msg?.text === "เคยมาที่คลินิกแล้วหรือมาครั้งแรกคะ", r.msg?.text);
+  check("reg 7 confirm card (no visit question)", r.msg?.type === "flex" && r.msg.text.endsWith("\nจองในนาม คุณทดสอบ ระบบ\nเบอร์โทรศัพท์ 08X-XXX-0000\nใช่ไหมคะ"), r.msg?.text);
   check("reg no admin push during steps 1-7", adminPushes().length === a0);
-  r = await pb(items(r.msg).find((a) => a.label === "เคยมาแล้ว").data, c.user(U));
-  check("reg 8 request text", r.msg?.text === "✅ ได้รับข้อมูลเรียบร้อยแล้วค่ะ\n\nเจ้าหน้าที่จะตรวจสอบและยืนยันนัดหมายให้ทาง LINE อีกครั้งค่ะ", r.msg?.text);
+  r = await pb(items(r.msg).find((a) => a.label === "ใช่ ยืนยันข้อมูล").data, c.user(U));
+  check("reg 8 request text", /^ได้รับคำขอนัดหมายแล้วค่ะ\nคุณทดสอบ ระบบ • วัน\S+ที่ \d{1,2} \S+ 25\d\d เวลา 10:45 น\.\nกรุณารอเจ้าหน้าที่ยืนยันนัดหมายอีกครั้งนะคะ$/.test(r.msg?.text ?? ""), r.msg?.text);
   const card = lastAdmin();
   check("reg 8 admin card", card?.type === "flex" && JSON.stringify(card).includes("ทดสอบ ระบบ 0800000000"));
   await c.adminPb(card.contents.footer.contents[0].action.data);
   const confirmMsg = pushes.filter((p) => p.to !== "Cadmin").at(-1);
-  check("reg 9 confirmed text", confirmMsg.to === U && confirmMsg.messages[0].text.startsWith("แอดมินรับนัดเรียบร้อยแล้วค่ะ") && confirmMsg.messages[0].text.includes(`หากต้องการเปลี่ยนแปลง พิมพ์ "เปลี่ยนนัด" ได้เลยค่ะ`), confirmMsg.messages[0].text);
+  check("reg 9 confirmed text", confirmMsg.to === U && /^ยืนยันนัดหมายเรียบร้อยแล้วค่ะ\nคุณทดสอบ ระบบ\nวัน\S+ที่ \d{1,2} \S+ 25\d\d เวลา 10:45 น\.\nแล้วพบกันที่ The H Smile ค่ะ 😊/.test(confirmMsg.messages[0].text) && confirmMsg.messages[0].text.includes(`หากต้องการเปลี่ยนแปลง พิมพ์ "เปลี่ยนนัด" ได้เลยค่ะ`), confirmMsg.messages[0].text);
 
   // ---- silent cases
   let g = c.geminiCalls();

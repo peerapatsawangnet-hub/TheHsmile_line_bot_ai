@@ -170,7 +170,7 @@ export function faqCard(text: string, buttons: ChoiceButton[]): messagingApi.Fle
 
 // บรรทัดบอกว่าไม่มีคิว ("วันศุกร์… ไม่มีคิวว่างค่ะ" "เวลานี้คิวเต็มแล้วค่ะ") ตัวหนาสีแดงให้ลูกค้าเห็น (เจ้าของสั่ง)
 // จับเฉพาะบรรทัดที่จบด้วยคำว่าไม่มีคิว บรรทัดอธิบาย "บริการที่ไม่อยู่ในปุ่ม… คิวเต็ม คุณหมอไม่เข้า…" ไม่เป็นสีแดง
-const NO_SLOT_NOTE = /(?:ไม่มีคิวว่างค่ะ|คิวเต็มแล้วค่ะ|fully booked\.)$/im;
+const NO_SLOT_NOTE = /(?:ไม่มีคิวว่างค่ะ|คิวเต็มแล้วค่ะ|กรุณาเลือกเวลาใหม่ค่ะ|fully booked\.|choose another time\.)$/im;
 const NO_SLOT_COLOR = "#DC2626";
 
 // เติมบรรทัดเหนือคำถาม เช่น "เวลานี้คิวเต็มแล้วค่ะ"
@@ -332,6 +332,54 @@ export function detailsCard(date: string, time: string): messagingApi.FlexMessag
           action: { type: "message", label: tr("ยกเลิกการจอง", "Cancel booking"), text: tr("ยกเลิก", "cancel") },
         }],
       },
+    },
+  };
+}
+
+// ยืนยันข้อมูลคนไข้ที่บอทจำได้หรือเพิ่งกรอก (เจ้าของสั่ง 2026-12): ปุ่มแรกเป็นปุ่มหลักสีเดียวกับปุ่มจอง ที่เหลือสีเทา
+export function confirmDetailsCard(
+  date: string,
+  time: string,
+  name: string,
+  phone: string,
+  buttons: ChoiceButton[],
+): messagingApi.FlexMessage {
+  const title = tr("รายละเอียดการนัดหมาย", "Appointment details");
+  const bookingFor = tr("จองในนาม", "Booking for");
+  const shownName = tr(`คุณ${name}`, name);
+  const phoneLine = tr(`เบอร์โทรศัพท์ ${phone}`, `Phone ${phone}`);
+  const ask = tr("ใช่ไหมคะ", "Is this correct?");
+  const line = (icon: string, text: string): messagingApi.FlexBox => ({
+    type: "box",
+    layout: "horizontal",
+    spacing: "md",
+    contents: [
+      { type: "text", text: icon, flex: 0, size: "lg" },
+      { type: "text", text, size: "lg", color: "#1F2937", wrap: true, flex: 1 },
+    ],
+  });
+  return {
+    type: "flex",
+    altText: [title, `📅 ${date}`, `🕒 ${time}`, `${bookingFor} ${shownName}`, phoneLine, ask].join("\n"),
+    contents: {
+      type: "bubble",
+      size: "mega",
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "md",
+        contents: [
+          { type: "text", text: title, weight: "bold", size: "xl", color: HEADING_COLOR, wrap: true },
+          line("📅", date),
+          line("🕒", time),
+          { type: "separator", margin: "md" },
+          { type: "text", text: bookingFor, size: "sm", color: "#374151", margin: "md" },
+          { type: "text", text: shownName, weight: "bold", size: "lg", color: HEADING_COLOR, wrap: true },
+          { type: "text", text: phoneLine, size: "md", color: "#1F2937", wrap: true },
+          { type: "text", text: ask, size: "md", weight: "bold", color: "#1F2937" },
+        ],
+      },
+      footer: { type: "box", layout: "vertical", spacing: "sm", contents: buttonRows(buttons, 1) },
     },
   };
 }
