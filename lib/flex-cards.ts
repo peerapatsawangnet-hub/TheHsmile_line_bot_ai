@@ -190,6 +190,81 @@ export function withCardNote(note: string, card: messagingApi.FlexMessage): mess
   };
 }
 
+// ขั้นขอชื่อและเบอร์ (หลังเลือกสิทธิ) แบบที่เจ้าของส่งมา: วันเวลาที่เลือก ชื่อ–นามสกุล + เบอร์ตัวหนา
+// "กรุณาส่งข้อมูลในข้อความเดียว" แดงบนชมพูให้เด่นที่สุด ตัวอย่างในกรอบเทา ปุ่มยกเลิกส่ง "ยกเลิก" ซึ่งปล่อยคิวทันที
+const ALERT_TEXT = "#9F1239";
+const ALERT_BG = "#FDE2E7";
+const SAMPLE_BG = "#EEF0F3";
+
+export function detailsCard(date: string, time: string): messagingApi.FlexMessage {
+  const title = tr("รายละเอียดการนัดหมาย", "Appointment details");
+  const ask = tr("กรุณาแจ้งข้อมูลผู้เข้ารับการรักษาค่ะ", "Please tell us who the appointment is for.");
+  const fields = tr("ชื่อ–นามสกุล + เบอร์โทรศัพท์", "Full name + phone number");
+  const once = tr("กรุณาส่งข้อมูลในข้อความเดียว", "Please send both in one message");
+  const sampleLabel = tr("ตัวอย่าง", "Example");
+  const sample = tr("สมชาย ใจดี 0812345678", "John Smith 0812345678");
+  const wait = tr("กรุณารอเจ้าหน้าที่ยืนยันนัดหมายอีกครั้งค่ะ", "Please wait for our staff to confirm your appointment.");
+  const line = (icon: string, text: string): messagingApi.FlexBox => ({
+    type: "box",
+    layout: "horizontal",
+    spacing: "md",
+    contents: [
+      { type: "text", text: icon, flex: 0, size: "lg" },
+      { type: "text", text, size: "lg", color: "#1F2937", wrap: true, flex: 1 },
+    ],
+  });
+  return {
+    type: "flex",
+    altText: [title, `📅 ${date}`, `🕒 ${time}`, ask, fields, `🔴 ${once}`, `${sampleLabel}: ${sample}`, wait].join("\n"),
+    contents: {
+      type: "bubble",
+      size: "mega",
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "md",
+        contents: [
+          { type: "text", text: title, weight: "bold", size: "xl", color: HEADING_COLOR, wrap: true },
+          line("📅", date),
+          line("🕒", time),
+          { type: "separator", margin: "md" },
+          { type: "text", text: ask, size: "sm", color: "#374151", wrap: true, margin: "md" },
+          { type: "text", text: fields, weight: "bold", size: "lg", color: HEADING_COLOR, wrap: true },
+          {
+            type: "box",
+            layout: "vertical",
+            backgroundColor: ALERT_BG,
+            cornerRadius: "md",
+            paddingAll: "md",
+            contents: [{ type: "text", text: once, weight: "bold", color: ALERT_TEXT, align: "center", wrap: true }],
+          },
+          { type: "text", text: sampleLabel, size: "xs", color: "#6B7280" },
+          {
+            type: "box",
+            layout: "vertical",
+            backgroundColor: SAMPLE_BG,
+            cornerRadius: "md",
+            paddingAll: "md",
+            margin: "none",
+            contents: [{ type: "text", text: sample, weight: "bold", color: "#111827", wrap: true }],
+          },
+          { type: "text", text: wait, size: "xs", color: "#4B5563", wrap: true },
+        ],
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        contents: [{
+          type: "button",
+          style: "secondary",
+          height: "sm",
+          action: { type: "message", label: tr("ยกเลิกการจอง", "Cancel booking"), text: tr("ยกเลิก", "cancel") },
+        }],
+      },
+    },
+  };
+}
+
 export function handoffCard(): messagingApi.FlexMessage {
   const reply = tr(HANDOFF_REPLY, HANDOFF_REPLY_EN);
   return {

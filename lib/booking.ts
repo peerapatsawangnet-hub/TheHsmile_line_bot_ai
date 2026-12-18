@@ -28,6 +28,7 @@ import {
   bookingRequestCard,
   ChoiceButton,
   choiceCard,
+  detailsCard,
   reminderCard,
   withCardNote,
 } from "./flex-cards";
@@ -801,14 +802,17 @@ async function updateHold(event: CalendarEvent, extra: PrivateProps): Promise<Ca
   return withPrivate(event, extra);
 }
 
-function detailsPrompt(when: string): Message {
-  return {
-    type: "text",
-    text: tr(
-      `เจ้าหน้าที่จะบันทึกการนัดหมาย ${when} นะคะ กรุณาพิมพ์ชื่อ-นามสกุล และเบอร์โทรของผู้เข้ารับการรักษาในข้อความเดียว เช่น สมชาย ใจดี 0812345678\nหากไม่ต้องการจองแล้ว พิมพ์ "ยกเลิก" ได้เลยค่ะ`,
-      `We'll book you in for ${when}. Please type the patient's full name and phone number in one message, e.g. John Smith 0812345678\nTo stop booking, type "cancel".`,
-    ),
-  };
+// วันที่เต็มสำหรับการ์ดขอชื่อและเบอร์ เช่น "วันศุกร์ที่ 18 ธันวาคม" / "Friday 18 December"
+function formatDateLong(value: string): string {
+  const parts = (locale: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, { timeZone: "Asia/Bangkok", ...options }).format(new Date(value));
+  if (isEn()) return parts("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "");
+  return `${parts("th-TH", { weekday: "long" })}ที่ ${parts("en-GB", { day: "numeric" })} ${parts("th-TH", { month: "long" })}`;
+}
+
+// ขอชื่อและเบอร์เป็นการ์ดแบบที่เจ้าของส่งมา (ตัด "เจ้าหน้าที่จะบันทึกการนัดหมาย" ออกตามที่สั่ง)
+function detailsPrompt(startIso: string): Message {
+  return detailsCard(formatDateLong(startIso), tr(`เวลา ${formatTime(startIso)} น.`, formatTime(startIso)));
 }
 
 // ขั้นที่ยังขาดของคิวที่กันไว้ ตามลำดับ: สิทธิ → ชื่อและเบอร์ → เคยมาไหม ครบแล้วส่งคำขอให้แอดมิน
@@ -816,7 +820,7 @@ async function nextHoldStep(event: CalendarEvent): Promise<Message> {
   const props = event.extendedProperties?.private ?? {};
   const when = formatWhen(event.start?.dateTime ?? "");
   if (!RIGHTS[props.right ?? ""]) return rightsCard(event.id, when);
-  if (!props.name || !props.phone) return detailsPrompt(when);
+  if (!props.name || !props.phone) return detailsPrompt(event.start?.dateTime ?? "");
   if (!VISITS[props.visit ?? ""]) return visitCard(event.id);
   return completeBooking(event);
 }
@@ -917,13 +921,13 @@ async function completeBooking(event: CalendarEvent): Promise<Message> {
   // ข้อความเฉพาะบริการจากคอลัมน์ booking_note อ่านไม่ได้ก็ส่งข้อความปกติ นัดบันทึกไปแล้ว
   const row = (await getServices().catch(() => [])).find(({ name }) => name === service);
   const note = isEn() ? row?.bookingNoteEn : row?.bookingNote;
-  const when = formatWhen(start);
+  // ข้อความหลังได้รับข้อมูลครบตามที่เจ้าของสั่ง ย้ำว่ายังต้องรอเจ้าหน้าที่ยืนยัน
   return {
     type: "text",
     text: tr(
-      `ส่งคำขอนัด${service} ${when} แล้วค่ะ แอดมินจะยืนยันนัดให้อีกครั้งนะคะ 🙏`,
-      `Your request for ${(row && serviceLabel(row)) || service} on ${when} has been sent. Our staff will confirm it shortly 🙏`,
-    ) + (note ? `\n${note}` : ""),
+      "✅ ได้รับข้อมูลเรียบร้อยแล้วค่ะ\n\nเจ้าหน้าที่จะตรวจสอบและยืนยันนัดหมายให้ทาง LINE อีกครั้งค่ะ",
+      "✅ We've received your details.\n\nOur staff will check and confirm your appointment here on LINE.",
+    ) + (note ? `\n\n${note}` : ""),
   };
 }
 

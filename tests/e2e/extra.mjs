@@ -66,12 +66,12 @@ export async function run(c) {
   r = await pb(items(r.msg).find((a) => a.label === "10:45").data, c.user(U));
   check("reg 5 hold + rights text", /^กันคิววัน.+ เวลา 10:45 น\. ไว้ให้แล้วค่ะ\nใช้สิทธิการรักษาแบบไหนคะ$/.test(r.msg?.text ?? ""), r.msg?.text);
   r = await pb(items(r.msg).find((a) => a.label === "สปสช (สิทธิบัตรทอง)").data, c.user(U));
-  check("reg 6 name text", r.msg?.text?.startsWith("เจ้าหน้าที่จะบันทึกการนัดหมาย วัน") && r.msg.text.includes("เวลา 10:45 น. นะคะ กรุณาพิมพ์ชื่อ-นามสกุล และเบอร์โทร") && r.msg.text.includes("0812345678\nหากไม่ต้องการ"), r.msg?.text);
+  check("reg 6 name text", r.msg?.type === "flex" && /^รายละเอียดการนัดหมาย\n📅 วัน\S+ที่ \d{1,2} \S+\n🕒 เวลา 10:45 น\.\n/.test(r.msg.text) && r.msg.text.includes("🔴 กรุณาส่งข้อมูลในข้อความเดียว") && !r.msg.text.includes("เจ้าหน้าที่จะบันทึก") && r.msg.contents.footer.contents[0].action.text === "ยกเลิก", r.msg?.text);
   r = await text("ทดสอบ ระบบ 0800000000", U);
   check("reg 7 visit text (not in patient list)", r.msg?.text === "เคยมาที่คลินิกแล้วหรือมาครั้งแรกคะ", r.msg?.text);
   check("reg no admin push during steps 1-7", adminPushes().length === a0);
   r = await pb(items(r.msg).find((a) => a.label === "เคยมาแล้ว").data, c.user(U));
-  check("reg 8 request text", /^ส่งคำขอนัดขูดหินปูน .+ เวลา 10:45 น\. แล้วค่ะ แอดมินจะยืนยันนัดให้อีกครั้งนะคะ 🙏$/.test(r.msg?.text ?? ""), r.msg?.text);
+  check("reg 8 request text", r.msg?.text === "✅ ได้รับข้อมูลเรียบร้อยแล้วค่ะ\n\nเจ้าหน้าที่จะตรวจสอบและยืนยันนัดหมายให้ทาง LINE อีกครั้งค่ะ", r.msg?.text);
   const card = lastAdmin();
   check("reg 8 admin card", card?.type === "flex" && JSON.stringify(card).includes("ทดสอบ ระบบ 0800000000"));
   await c.adminPb(card.contents.footer.contents[0].action.data);
@@ -206,7 +206,7 @@ export async function run(c) {
   plan.set("pre1", cls("booking", { slots: { service: "ขูดหินปูน", coverage: "สปสช", date_text: be, time_text: "11.00" } }));
   r = await text("pre1", "Upre");
   const preEv = [...events.values()].find((e) => e.extendedProperties?.private?.lineUserId === "Upre" && e.status !== "cancelled");
-  check("prefill service + coverage + date + time -> held at once, asks name", r.msg?.text?.startsWith("เจ้าหน้าที่จะบันทึกการนัดหมาย") && preEv?.start.dateTime === `${target}T11:00:00+07:00` && preEv.extendedProperties.private.right === "gold", r.msg?.text);
+  check("prefill service + coverage + date + time -> held at once, asks name", r.msg?.text?.startsWith("รายละเอียดการนัดหมาย") && preEv?.start.dateTime === `${target}T11:00:00+07:00` && preEv.extendedProperties.private.right === "gold", r.msg?.text);
   await text("ยกเลิก", "Upre");
 
   plan.set("pre2", cls("booking", { slots: { service: "ขูด หินปูน", date_text: be, period: "บ่าย" } }));

@@ -430,7 +430,7 @@ check("rights buttons point at the held queue only", rightBtn.data === `a=hr&e=$
 r = await pb(rightBtn.data, user("Ustranger"));
 check("someone else's rights tap -> no change", r.msg?.text?.startsWith("คิวที่กันไว้หมดเวลาแล้วค่ะ") && !events.get(ev.id).extendedProperties.private.right, r.msg?.text);
 r = await pb(rightBtn.data);
-check("rights -> asks name + phone", r.msg?.text?.includes("ชื่อ-นามสกุล") && r.msg.text.startsWith("เจ้าหน้าที่จะบันทึกการนัดหมาย") && events.get(ev.id).extendedProperties.private.right === "gold", r.msg?.text);
+check("rights -> asks name + phone", r.msg?.text?.includes("ชื่อ–นามสกุล + เบอร์โทรศัพท์") && r.msg.text.startsWith("รายละเอียดการนัดหมาย") && events.get(ev.id).extendedProperties.private.right === "gold", r.msg?.text);
 const pushBefore = pushes.length;
 
 r = await text("ราคาเท่าไหร่");
@@ -441,7 +441,7 @@ r = await text("สมชาย ใจดี 081-234-5678");
 check("not in patient list -> asks new or returning", r.msg?.text === "เคยมาที่คลินิกแล้วหรือมาครั้งแรกคะ" && pushes.length === pushBefore, r.msg?.text);
 check("visit card is big buttons", sameButtons(r.msg) && items(r.msg).map((a) => a.label).join() === "เคยมาแล้ว,มาครั้งแรก");
 r = await pb(items(r.msg)[1].data);
-check("details -> request sent", r.msg?.text?.includes("แอดมินจะยืนยัน"), r.msg?.text);
+check("details -> request sent", r.msg?.text?.startsWith("✅ ได้รับข้อมูลเรียบร้อยแล้วค่ะ"), r.msg?.text);
 ev = events.get(ev.id);
 check("title matches clinic format", ev.summary === "[รอแอดมิน] สมชาย ใจดี 0812345678 ขูดหินปูน สปสช คนไข้ใหม่ ไลน์ OA", ev.summary);
 check("hold props cleared", ["awaitingDetailsFor", "holdUntil", "name", "phone", "dn"].every((k) => !(k in ev.extendedProperties.private)));
@@ -516,7 +516,7 @@ check("typed coverage + details -> saved, asks visit", r.msg?.text === "เค�
 await text("ยกเลิก", "Utyped");
 // typed answer works like the button
 r = await text("มาครั้งแรกค่ะ", "Ureject");
-check("typed มาครั้งแรก -> request sent", r.msg?.text?.includes("แอดมินจะยืนยัน") && pushes.at(-1).to === "Cadmin" && JSON.stringify(pushes.at(-1).messages[0]).includes("คนไข้ใหม่"), r.msg?.text);
+check("typed มาครั้งแรก -> request sent", r.msg?.text?.startsWith("✅ ได้รับข้อมูลเรียบร้อยแล้วค่ะ") && pushes.at(-1).to === "Cadmin" && JSON.stringify(pushes.at(-1).messages[0]).includes("คนไข้ใหม่"), r.msg?.text);
 const noData = pushes.at(-1).messages[0].contents.footer.contents[1].action.data;
 const eid = new URLSearchParams(noData).get("e");
 r = await adminPb(noData);
@@ -633,7 +633,7 @@ r = await pb(dnSlot(10 * 60), user("Udn"));
 r = await text("ทดสอบ ดีเอ็น 0870000001", "Udn");
 const dnEv = live().find((e) => e.extendedProperties?.private?.lineUserId === "Udn");
 check("matching phone + name -> DN first in title, returning without asking", dnEv?.summary === "[รอแอดมิน] 680099 ทดสอบ ดีเอ็น 0870000001 ขูดหินปูน สปสช เคยมาแล้ว ไลน์ OA", dnEv?.summary);
-check("customer reply has no DN", r.msg?.text?.includes("แอดมินจะยืนยัน") && !JSON.stringify(replies.at(-1)).includes("680099"), r.msg?.text);
+check("customer reply has no DN", r.msg?.text?.startsWith("✅ ได้รับข้อมูลเรียบร้อยแล้วค่ะ") && !JSON.stringify(replies.at(-1)).includes("680099"), r.msg?.text);
 check("admin card has DN", JSON.stringify(pushes.slice(pc2).find((p) => p.to === "Cadmin")?.messages ?? "").includes("680099"));
 check("DN, name, phone never logged", !logs.includes("680099") && !logs.includes("0870000001") && logs.includes('"tag":"patient_lookup","found":true,"rows":2,"phoneMatches":1'));
 r = await pb(dnSlot(10 * 60 + 15), user("Udn2"));
@@ -644,7 +644,7 @@ check("same phone, other name -> no DN", live().find((e) => e.extendedProperties
 r = await pb(q({ a: "slot", s: "ครอบฟัน", d: dnDay, p: "pm", t: String(15 * 60) }), user("Unote"));
 r = await text("ทดสอบ โน้ต 0822222222", "Unote");
 r = await pb(items(r.msg).find((a) => a.label === "มาครั้งแรก").data, user("Unote"));
-check("service note appended to request text", /^ส่งคำขอนัดครอบฟัน .+ แอดมินจะยืนยันนัดให้อีกครั้งนะคะ 🙏\nทันตแพทย์จะตรวจประเมินก่อนทำครอบฟันนะคะ$/.test(r.msg?.text ?? ""), r.msg?.text);
+check("service note appended to request text", r.msg?.text === "✅ ได้รับข้อมูลเรียบร้อยแล้วค่ะ\n\nเจ้าหน้าที่จะตรวจสอบและยืนยันนัดหมายให้ทาง LINE อีกครั้งค่ะ\n\nทันตแพทย์จะตรวจประเมินก่อนทำครอบฟันนะคะ", r.msg?.text);
 check("self-pay group service saved as ชำระเอง", live().find((e) => e.extendedProperties?.private?.lineUserId === "Unote")?.summary === "[รอแอดมิน] ทดสอบ โน้ต 0822222222 ครอบฟัน ชำระเอง คนไข้ใหม่ ไลน์ OA");
 check("patient sheet read once for all bookings (cached)", patientReads === 1, String(patientReads));
 // ---- seen live: a queue held but not finished (no name yet), then the customer taps another time,
@@ -655,7 +655,7 @@ check("patient sheet read once for all bookings (cached)", patientReads === 1, S
   r = await hslot(10 * 60 + 30);
   const firstHold = ofUser("Uhold")[0];
   r = await hslot(10 * 60 + 45);
-  check("hold then another time -> hold moves, no 'มีนัดอยู่แล้ว'", ofUser("Uhold").length === 1 && ofUser("Uhold")[0].start.dateTime === `${dnDay}T10:45:00+07:00` && events.get(firstHold.id).status === "cancelled" && r.msg?.text?.startsWith("เจ้าหน้าที่จะบันทึกการนัดหมาย"), r.msg?.text);
+  check("hold then another time -> hold moves, no 'มีนัดอยู่แล้ว'", ofUser("Uhold").length === 1 && ofUser("Uhold")[0].start.dateTime === `${dnDay}T10:45:00+07:00` && events.get(firstHold.id).status === "cancelled" && r.msg?.text?.startsWith("รายละเอียดการนัดหมาย"), r.msg?.text);
   const pcH = pushes.length;
   r = await text("เลื่อนนัด", "Uhold");
   check("hold then เลื่อนนัด -> hold released, new date card, no admin", /^ยกเลิกคิววัน.+ ที่ยังจองไม่เสร็จให้แล้วค่ะ เลือกวันใหม่ได้เลยนะคะ\nต้องการนัดวันไหนคะ$/.test(r.msg?.text ?? "") && ofUser("Uhold").length === 0 && pushes.length === pcH, r.msg?.text);
@@ -693,12 +693,12 @@ check("patient sheet read once for all bookings (cached)", patientReads === 1, S
   const enHold = live().find((e) => e.extendedProperties?.private?.lineUserId === E);
   check("en: hold remembers the language, asks how to pay", enHold?.extendedProperties.private.lang === "en" && /^We're holding .+ at \d\d:\d\d for you\.\nHow will you pay for this treatment\?$/.test(r.msg?.text ?? "") && items(r.msg).map((a) => a.label).join() === "Gold Card (UCS),Social Security,Self-pay", r.msg?.text);
   r = await pb(items(r.msg)[0].data, enUser);
-  check("en: asks name + phone", r.msg?.text?.startsWith("We'll book you in for") && r.msg.text.includes("John Smith 0812345678"), r.msg?.text);
+  check("en: asks name + phone", r.msg?.text?.startsWith("Appointment details\n📅 ") && r.msg.text.includes("John Smith 0812345678") && r.msg.contents.footer.contents[0].action.text === "cancel", r.msg?.text);
   const pcEn = pushes.length;
   r = await text("John Smith +44 7700 900123", E);
   check("en: foreign phone accepted, asks first visit", r.msg?.text === "Have you visited our clinic before?" && items(r.msg).map((a) => a.label).join() === "I've been here before,First visit", r.msg?.text);
   r = await pb(items(r.msg)[1].data, enUser);
-  check("en: request sent in English", /^Your request for Scaling on .+ has been sent\. Our staff will confirm it shortly 🙏$/.test(r.msg?.text ?? ""), r.msg?.text);
+  check("en: request sent in English", r.msg?.text === "✅ We've received your details.\n\nOur staff will check and confirm your appointment here on LINE.", r.msg?.text);
   const enCard = pushes.slice(pcEn).find((p) => p.to === "Cadmin")?.messages[0];
   const enCardText = JSON.stringify(enCard ?? "");
   check("en: admin card stays Thai, flagged 🇬🇧", enCardText.includes("🇬🇧") && enCardText.includes("John Smith +447700900123 ขูดหินปูน สปสช คนไข้ใหม่ ไลน์ OA") && enCardText.includes("วัน"), enCardText.slice(0, 220));
@@ -789,7 +789,7 @@ if (TG) {
   r = await pb(slot(b15, 16 * 60), user("Utgdown"));
   r = await text("ทดสอบ ระบบ 0811111111", "Utgdown");
   r = await text("เคยมาแล้ว", "Utgdown");
-  check("telegram down -> booking still saved + customer told", r.msg?.text?.includes("แอดมินจะยืนยัน") && live().some((e) => e.extendedProperties?.private?.lineUserId === "Utgdown"), r.msg?.text);
+  check("telegram down -> booking still saved + customer told", r.msg?.text?.startsWith("✅ ได้รับข้อมูลเรียบร้อยแล้วค่ะ") && live().some((e) => e.extendedProperties?.private?.lineUserId === "Utgdown"), r.msg?.text);
   check("telegram down -> logged with channel", logs.includes('"tag":"booking_notify_failed","channel":"telegram","status":429'));
   tgDown = false;
 }
