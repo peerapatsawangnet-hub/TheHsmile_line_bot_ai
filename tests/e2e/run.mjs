@@ -51,6 +51,7 @@ let servicesCsv = [
   "ครอบฟัน,60,TRUE,FALSE,FALSE,ครอบฟัน / ทำฟันปลอม,ทันตแพทย์จะตรวจประเมินก่อนทำครอบฟันนะคะ,,Crown,Crowns & dentures,The dentist will examine you first.",
   "สะพานฟัน,60,TRUE,FALSE,FALSE,ครอบฟัน / ทำฟันปลอม,,,Bridge,Crowns & dentures,",
   "ฟอกสีฟัน ZOOM,60,TRUE,FALSE,FALSE,,มัดจำ 5000 บาท,7",
+  "ผ่าฟันคุด,30,TRUE,FALSE,ประกันสังคม,,,,Wisdom tooth surgery,,",
   "ปิดอยู่,15,FALSE,,,,,",
 ].join("\n") + "\n";
 // settings tab unreachable until the extra suite checks the cold-start fallback
@@ -307,9 +308,9 @@ const seed = (date, hhmm, min, extra = {}) => {
 
 let r = await text("อยากจองคิวค่ะ");
 let acts = items(r.msg);
-check("booking text -> services, group as one button, other last", acts.map((a) => a.label).join() === "ขูดหินปูน,รักษาราก,จัดฟัน,ครอบฟัน / ทำฟันปลอม,ฟอกสีฟัน ZOOM,บริการอื่น ๆ / ติดต่อแอดมิน" && acts.at(-1).type === "message" && acts.at(-1).text === "ขอแอดมิน (นัดบริการอื่น)", acts.map((a) => a.label).join(","));
+check("booking text -> services, group as one button, other last", acts.map((a) => a.label).join() === "ขูดหินปูน,รักษาราก,จัดฟัน,ครอบฟัน / ทำฟันปลอม,ฟอกสีฟัน ZOOM,ผ่าฟันคุด,บริการอื่น ๆ / ติดต่อแอดมิน" && acts.at(-1).type === "message" && acts.at(-1).text === "ขอแอดมิน (นัดบริการอื่น)", acts.map((a) => a.label).join(","));
 const sameButtons = (m) => m?.type === "flex" && !m.quickReply && cardActions(m).length > 0;
-check("services card: big buttons only, no quick reply", sameButtons(r.msg) && cardActions(r.msg).length === 6);
+check("services card: big buttons only, no quick reply", sameButtons(r.msg) && cardActions(r.msg).length === 7);
 check("no urgent button on the service card (owner removed it)", !acts.some((a) => a.text === "มีอาการปวด / บวม / ครอบฟันหลุด"));
 {
   const before = pushes.length;
@@ -353,6 +354,21 @@ check("self-pay service -> note + date question", r.msg?.text === "บริก�
 // a card from the old flow still in the chat: lands in the new order, gold dropped
 r = await pb("a=visit&s=จัดฟัน&r=gold&v=old");
 check("old visit card + self-pay -> note + dates, no gold", r.msg?.text?.startsWith("บริการจัดฟันชำระเองค่ะ") && items(r.msg).every((a) => !a.data.includes("r=gold")), r.msg?.text);
+// some rights only: ผ่าฟันคุด takes Social Security (its own conditions) but not the Gold Card (owner, 2026-12)
+r = await pb("a=svc&s=ผ่าฟันคุด&r=gold");
+check("sso-only service -> note, gold dropped", r.msg?.text === "บริการผ่าฟันคุดใช้สิทธิประกันสังคมได้ตามเงื่อนไขของประกันสังคมค่ะ ใช้สิทธิบัตรทองไม่ได้นะคะ\nต้องการนัดวันไหนคะ" && items(r.msg).every((a) => !a.data.includes("r=gold")), r.msg?.text);
+r = await pb(`a=slot&s=ผ่าฟันคุด&r=gold&d=${target}&p=am&t=${10 * 60}`, user("Uwisdom"));
+check("sso-only service -> rights card without Gold Card", r.msg?.text?.endsWith("ใช้สิทธิการรักษาแบบไหนคะ") && items(r.msg).map((a) => a.label).join() === "ประกันสังคม,ชำระเอง", `${r.msg?.text} | ${items(r.msg).map((a) => a.label).join()}`);
+{
+  const wisdom = live().find((e) => e.extendedProperties?.private?.lineUserId === "Uwisdom");
+  r = await pb(`a=hr&e=${wisdom.id}&r=gold`, user("Uwisdom"));
+  check("sso-only service -> replayed Gold Card tap ignored", !events.get(wisdom.id).extendedProperties.private.right && r.msg?.text?.endsWith("ใช้สิทธิการรักษาแบบไหนคะ"), r.msg?.text);
+  r = await text("บัตรทอง", "Uwisdom");
+  check("sso-only service -> typed บัตรทอง ignored", !events.get(wisdom.id).extendedProperties.private.right, r.msg?.text);
+  r = await text("ประกันสังคม", "Uwisdom");
+  check("sso-only service -> typed ประกันสังคม saved", events.get(wisdom.id).extendedProperties.private.right === "sso", r.msg?.text);
+  await text("ยกเลิก", "Uwisdom");
+}
 // new order: service -> date -> period -> time; rights and visit come after the hold
 r = await pb(acts[0].data); acts = items(r.msg);
 check("service -> date card first", r.msg?.text === "ต้องการนัดวันไหนคะ" && acts.every((a) => !/[?&][rv]=/.test(`?${a.data}`)), r.msg?.text);
@@ -682,7 +698,7 @@ check("patient sheet read once for all bookings (cached)", patientReads === 1, S
   check("en: switch -> English reply + EN menu linked", r.msg?.text === "Switched to English 😊 How can we help you?" && linkedMenus.get(E) === "rm-en", r.msg?.text);
   r = await text("Book appointment", E);
   const enSvc = items(r.msg);
-  check("en: service card in English, English names from the Sheet, Thai name when service_en is blank", r.msg?.text?.startsWith("Which service would you like to book?") && enSvc.map((a) => a.label).join() === "Scaling,รักษาราก,จัดฟัน,Crowns & dentures,ฟอกสีฟัน ZOOM,Other service / talk to staff" && enSvc.filter((a) => a.type === "postback").every((a) => new URLSearchParams(a.data).get("l") === "en"), `${r.msg?.text} | ${enSvc.map((a) => a.label).join()}`);
+  check("en: service card in English, English names from the Sheet, Thai name when service_en is blank", r.msg?.text?.startsWith("Which service would you like to book?") && enSvc.map((a) => a.label).join() === "Scaling,รักษาราก,จัดฟัน,Crowns & dentures,ฟอกสีฟัน ZOOM,Wisdom tooth surgery,Other service / talk to staff" && enSvc.filter((a) => a.type === "postback").every((a) => new URLSearchParams(a.data).get("l") === "en"), `${r.msg?.text} | ${enSvc.map((a) => a.label).join()}`);
   r = await pb(enSvc[0].data, enUser);
   check("en: date card", r.msg?.text === "Which day would you like?" && /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/.test(items(r.msg)[0]?.label ?? ""), `${r.msg?.text} | ${items(r.msg)[0]?.label}`);
   r = await pb(q({ a: "date", s: "ขูดหินปูน", d: dnDay, l: "en" }), enUser);

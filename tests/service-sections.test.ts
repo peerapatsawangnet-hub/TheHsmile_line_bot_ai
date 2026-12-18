@@ -6,7 +6,7 @@ import { serviceChoiceMessage } from "../lib/booking";
 import { withLang } from "../lib/i18n";
 
 const svc = (name: string, category: string, group = "", extra: Partial<Service> = {}): Service => ({
-  name, minutes: 15, needsDoctor: false, acceptsRights: true, group, category, categoryEn: "", bookingNote: "",
+  name, minutes: 15, needsDoctor: false, acceptsRights: true, rights: ["gold", "sso", "self"], group, category, categoryEn: "", bookingNote: "",
   minDaysAhead: 0, nameEn: "", groupEn: "", bookingNoteEn: "", ...extra,
 });
 

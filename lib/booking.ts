@@ -1,5 +1,5 @@
 import { messagingApi } from "@line/bot-sdk";
-import { BookingHours, getBookingHours, getServices, Service, TimeRange } from "./booking-config";
+import { ALL_RIGHTS, BookingHours, getBookingHours, getServices, Service, TimeRange } from "./booking-config";
 import {
   CalendarEvent,
   deleteEvent,
@@ -80,6 +80,11 @@ const label = (choice: Choice) => tr(choice.label, choice.labelEn);
 const serviceLabel = (service: Service) => (isEn() && service.nameEn) || service.name;
 const groupLabel = (services: Service[], group: string) =>
   (isEn() && services.find((service) => service.group === group && service.groupEn)?.groupEn) || group;
+// ชื่อสิทธิในข้อความบอกลูกค้าว่าบริการไหนใช้สิทธิอะไรได้ (cond คือคำหลัง "ตามเงื่อนไขของ")
+const RIGHT_NAMES: Record<string, { th: string; en: string; cond: string }> = {
+  gold: { th: "สิทธิบัตรทอง", en: "Gold Card", cond: "สปสช" },
+  sso: { th: "สิทธิประกันสังคม", en: "Social Security", cond: "ประกันสังคม" },
+};
 const COVERAGES: Record<string, string> = { สปสช: "gold", ประกันสังคม: "sso", ชำระเอง: "self" };
 
 // ข้อมูลที่ลูกค้าบอกมาแล้วในข้อความแรก ส่งต่อไปกับปุ่มทุกขั้นจนถึงขั้นที่ใช้
@@ -511,7 +516,21 @@ async function continueAfterService(service: Service, prefill: Prefill, userId: 
       await continueToTime(service, "self", prefill, userId, now),
     );
   }
-  return continueToTime(service, prefill.right ?? "", prefill, userId, now);
+  const right = prefill.right && service.rights.includes(prefill.right) ? prefill.right : "";
+  // ใช้ได้บางสิทธิ เช่น ผ่าฟันคุดใช้ประกันสังคมได้ บัตรทองไม่ได้ (เจ้าของสั่ง 2026-12) บอกตั้งแต่ขั้นแรก
+  const allowed = Object.keys(RIGHT_NAMES).filter((code) => service.rights.includes(code));
+  const excluded = Object.keys(RIGHT_NAMES).filter((code) => !service.rights.includes(code));
+  if (excluded.length > 0) {
+    const names = (codes: string[], key: "th" | "en" | "cond") => codes.map((code) => RIGHT_NAMES[code][key]).join(tr(" หรือ ", " or "));
+    return withPrefix(
+      tr(
+        `บริการ${service.name}ใช้${names(allowed, "th")}ได้ตามเงื่อนไขของ${names(allowed, "cond")}ค่ะ ใช้${names(excluded, "th")}ไม่ได้นะคะ`,
+        `${serviceLabel(service)}: ${names(allowed, "en")} can be used under its conditions. ${names(excluded, "en")} can't be used for this service.`,
+      ),
+      await continueToTime(service, right, { ...prefill, right: right || undefined }, userId, now),
+    );
+  }
+  return continueToTime(service, right, { ...prefill, right: right || undefined }, userId, now);
 }
 
 // ข้ามขั้นวัน ช่วง และเวลาที่ลูกค้าบอกมาแล้ว ถ้าวันหรือเวลานั้นไม่ว่างให้เลือกใหม่ตามปกติ
@@ -538,12 +557,12 @@ async function continueToTime(
 }
 
 // ถามหลังกันคิวแล้ว ปุ่มอ้างถึงคิวที่กันไว้ (e) จึงไม่ต้องพกข้อมูลขั้นก่อนหน้า
-function rightsCard(eventId: string, when: string): Message {
+function rightsCard(eventId: string, when: string, allowed: string[] = ALL_RIGHTS): Message {
   return withPrefix(
     tr(`กันคิว${when} ไว้ให้แล้วค่ะ`, `We're holding ${when} for you.`),
     choices(
       tr("ใช้สิทธิการรักษาแบบไหนคะ", "How will you pay for this treatment?"),
-      Object.entries(RIGHTS).map(([code, choice]) => ({
+      Object.entries(RIGHTS).filter(([code]) => allowed.includes(code)).map(([code, choice]) => ({
         label: label(choice),
         data: postbackData({ a: "hr", e: eventId, r: code }),
         displayText: label(choice),
@@ -763,7 +782,7 @@ async function holdSlot(
   if (booking) return existingBookingMessage(booking);
 
   // ปุ่มเก่าหรือปุ่มที่แก้เอง: บริการที่ชำระเองใช้สิทธิอื่นไม่ได้
-  const right = !service.acceptsRights ? "self" : RIGHTS[chosenRight] ? chosenRight : "";
+  const right = !service.acceptsRights ? "self" : RIGHTS[chosenRight] && service.rights.includes(chosenRight) ? chosenRight : "";
   const slots = await slotsForDate(service, date, now);
   if (!slots.includes(start)) {
     return withPrefix(slotTakenNote(), await askTime(service, right, "", date, period, now));
@@ -817,7 +836,7 @@ function serviceFromEvent(event: CalendarEvent): Service | null {
   const name = event.extendedProperties?.private?.service;
   const minutes = (Date.parse(event.end?.dateTime ?? "") - Date.parse(event.start?.dateTime ?? "")) / MINUTE_MS;
   if (!name || !(minutes > 0)) return null;
-  return { name, minutes, needsDoctor: true, acceptsRights: true, group: "", category: "", categoryEn: "", bookingNote: "", minDaysAhead: 0, nameEn: "", groupEn: "", bookingNoteEn: "" };
+  return { name, minutes, needsDoctor: true, acceptsRights: true, rights: ALL_RIGHTS, group: "", category: "", categoryEn: "", bookingNote: "", minDaysAhead: 0, nameEn: "", groupEn: "", bookingNoteEn: "" };
 }
 
 type PrivateProps = Record<string, string | null>;
@@ -854,10 +873,16 @@ function detailsPrompt(startIso: string): Message {
 async function nextHoldStep(event: CalendarEvent): Promise<Message> {
   const props = event.extendedProperties?.private ?? {};
   const when = formatWhen(event.start?.dateTime ?? "");
-  if (!RIGHTS[props.right ?? ""]) return rightsCard(event.id, when);
+  if (!RIGHTS[props.right ?? ""]) return rightsCard(event.id, when, await rightsForHold(props));
   if (!props.name || !props.phone) return detailsPrompt(event.start?.dateTime ?? "");
   if (!VISITS[props.visit ?? ""]) return visitCard(event.id);
   return completeBooking(event);
+}
+
+// สิทธิที่บริการของคิวนี้ใช้ได้ บริการที่ปิดหรือเปลี่ยนชื่อแล้วถือว่าใช้ได้ทุกสิทธิ
+async function rightsForHold(props: Record<string, string | null | undefined>): Promise<string[]> {
+  const service = (await getServices().catch(() => [])).find(({ name }) => name === props.service);
+  return service?.rights ?? ALL_RIGHTS;
 }
 
 // เจอ DN ในทะเบียนแปลว่าเคยมาแล้ว ไม่ต้องถาม ไม่เจอ (เบอร์เปลี่ยน ทะเบียนไม่ครบ) ค่อยถามลูกค้า
@@ -894,7 +919,9 @@ async function answerHold(action: string, params: URLSearchParams, userId: strin
   }
   const right = params.get("r") ?? "";
   const visit = params.get("v") ?? "";
-  if (action === "hr" && RIGHTS[right]) return nextHoldStep(await updateHold(event, { right }));
+  if (action === "hr" && RIGHTS[right] && (await rightsForHold(props)).includes(right)) {
+    return nextHoldStep(await updateHold(event, { right }));
+  }
   if (action === "hv" && VISITS[visit]) return nextHoldStep(await updateHold(event, { visit }));
   return nextHoldStep(event);
 }
@@ -985,7 +1012,9 @@ export async function handleBookingDetails(userId: string | undefined, text: str
       const details = props.name ? null : parseDetails(text);
       const visit = props.name ? visitIn(text) : undefined;
       let current = event;
-      if (coverage && !RIGHTS[props.right ?? ""]) current = await updateHold(current, { right: coverage });
+      if (coverage && !RIGHTS[props.right ?? ""] && (await rightsForHold(props)).includes(coverage)) {
+        current = await updateHold(current, { right: coverage });
+      }
       if (details) current = await saveDetails(current, details);
       if (visit) current = await updateHold(current, { visit });
       if (current !== event) return await nextHoldStep(current);

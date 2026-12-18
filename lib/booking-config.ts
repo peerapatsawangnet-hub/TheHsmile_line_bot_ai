@@ -3,14 +3,31 @@ import { SHEET_CACHE_MS, SHEET_TIMEOUT_MS } from "./config";
 
 // needsDoctor: นัดได้เฉพาะวันที่คุณหมอเข้า ค่าว่างถือว่าต้องใช้คุณหมอ
 // acceptsRights: ใช้สิทธิ สปสช และประกันสังคมได้ ค่าว่างถือว่าใช้ได้ FALSE คือชำระเองเท่านั้น
+// rights: สิทธิที่ใช้กับบริการนี้ได้ (gold/sso/self) คอลัมน์ accepts_rights ใส่ชื่อสิทธิได้ เช่น "ประกันสังคม"
+// คือใช้ประกันสังคมหรือชำระเอง ใช้บัตรทองไม่ได้ (ผ่าฟันคุด เจ้าของสั่ง 2026-12) ชำระเองได้เสมอ
 // group: บริการที่ใส่กลุ่มเดียวกันรวมเป็นปุ่มเดียวบนการ์ดแรก กดแล้วจึงเลือกบริการในกลุ่ม ว่างคือปุ่มของตัวเอง
 // bookingNote: ข้อความที่ต่อท้ายข้อความ "ส่งคำขอนัด…" เฉพาะบริการนี้ ว่างคือไม่ต่อ
 // minDaysAhead: ต้องจองล่วงหน้าอย่างน้อยกี่วัน เช่น ฟอกสีฟัน ZOOM 7 ว่างคือ 0 (ใช้แค่เกณฑ์ 1 ชั่วโมงเดิม)
+export const ALL_RIGHTS = ["gold", "sso", "self"];
+
+export function rightsOf(value: string | undefined): { acceptsRights: boolean; rights: string[] } {
+  const text = value?.trim() ?? "";
+  if (text.toUpperCase() === "FALSE") return { acceptsRights: false, rights: ["self"] };
+  const listed = [
+    ...(/บัตรทอง|สปสช|30\s*บาท|gold|ucs/i.test(text) ? ["gold"] : []),
+    ...(/ประกันสังคม|social|sso/i.test(text) ? ["sso"] : []),
+  ];
+  // ว่าง TRUE หรืออ่านชื่อสิทธิไม่ออก ถือว่าใช้ได้ทุกสิทธิเหมือนเดิม
+  if (listed.length === 0) return { acceptsRights: true, rights: ALL_RIGHTS };
+  return { acceptsRights: true, rights: [...listed, "self"] };
+}
+
 export type Service = {
   name: string;
   minutes: number;
   needsDoctor: boolean;
   acceptsRights: boolean;
+  rights: string[];
   group: string;
   // category: หมวดบนการ์ดเลือกบริการ (คุณหมอเลือกแบบพับ-เปิด) ว่างทุกแถวคือการ์ดแบบเดิม
   category: string;
@@ -83,7 +100,7 @@ export async function getServices(): Promise<Service[]> {
       name,
       minutes,
       needsDoctor: row.needs_doctor?.trim().toUpperCase() !== "FALSE",
-      acceptsRights: row.accepts_rights?.trim().toUpperCase() !== "FALSE",
+      ...rightsOf(row.accepts_rights),
       group: row.group?.trim() ?? "",
       category: row.category?.trim() ?? "",
       categoryEn: row.category_en?.trim() ?? "",
