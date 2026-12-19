@@ -544,13 +544,12 @@ const TITLE_PREFIX = /^(?:คุณ|ด\.\s?[ชญ]\.|เด็ก(?:ชาย|
 export const politeName = (name: string): string => (TITLE_PREFIX.test(name) || isEn() ? name : `คุณ${name}`);
 
 // ปุ่มที่ข้อความขึ้นบรรทัดใหม่ได้ ชื่อยาวแสดงครบ (ปุ่มปกติของ LINE ตัดข้อความยาว) หน้าตาเหมือนปุ่มรองสีเทา
-function wrapButton({ label, data, displayText, secondary, message }: ChoiceButton): messagingApi.FlexBox {
+// ทุกปุ่มสีเทาเท่ากันตามรูปในคู่มือ
+function wrapButton({ label, data, displayText, message }: ChoiceButton): messagingApi.FlexBox {
   return {
     type: "box",
     layout: "vertical",
-    backgroundColor: secondary ? "#FFFFFF" : SAMPLE_BG,
-    borderColor: "#D1D5DB",
-    borderWidth: secondary ? "1px" : "none",
+    backgroundColor: SAMPLE_BG,
     cornerRadius: "md",
     paddingAll: "md",
     action: message
@@ -593,7 +592,7 @@ export function pickPatientCard(
           line("📅", date),
           line("🕒", time),
           { type: "separator", margin: "md" },
-          { type: "text", text: question, size: "md", weight: "bold", color: "#1F2937", wrap: true, margin: "md" },
+          { type: "text", text: question, size: "md", color: "#1F2937", wrap: true, margin: "md" },
         ],
       },
       footer: { type: "box", layout: "vertical", spacing: "sm", contents: [...people, ...others].map(wrapButton) },
