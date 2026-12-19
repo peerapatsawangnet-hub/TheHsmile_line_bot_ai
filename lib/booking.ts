@@ -541,17 +541,10 @@ async function askGroup(group: string, prefill: Prefill, now: number): Promise<M
 
 // ลำดับคำถาม (คุณหมอเลือก): บริการ → วัน → ช่วง → เวลา → สิทธิ → ชื่อ+เบอร์ → เคยมาไหม (เฉพาะคนที่ไม่พบ DN)
 // ลูกค้าเห็นเวลาว่างก่อน สิทธิไม่มีผลกับคิวจึงถามหลังกันคิวแล้ว
-// บริการที่แท็บบริการตั้ง accepts_rights = FALSE ใช้ได้แค่ชำระเอง บอกตั้งแต่ขั้นแรกและไม่ถามสิทธิ
+// บริการที่แท็บบริการตั้ง accepts_rights = FALSE ใช้ได้แค่ชำระเอง ไม่ถามสิทธิ
+// ไม่ขึ้นบรรทัด "บริการ…ชำระเองค่ะ ใช้สิทธิ…ไม่ได้นะคะ" แล้ว เจ้าของสั่งตัดออก (2026-12) คนไข้งง
 async function continueAfterService(service: Service, prefill: Prefill, userId: string, now: number): Promise<Message> {
-  if (!service.acceptsRights) {
-    return withPrefix(
-      tr(
-        `บริการ${service.name}ชำระเองค่ะ ใช้สิทธิบัตรทองหรือประกันสังคมไม่ได้นะคะ`,
-        `${serviceLabel(service)} is self-pay. Gold Card and Social Security can't be used for this service.`,
-      ),
-      await continueToTime(service, "self", prefill, userId, now),
-    );
-  }
+  if (!service.acceptsRights) return continueToTime(service, "self", prefill, userId, now);
   const right = prefill.right && service.rights.includes(prefill.right) ? prefill.right : "";
   // ใช้ได้บางสิทธิ เช่น ผ่าฟันคุดใช้ประกันสังคมได้ บัตรทองไม่ได้ (เจ้าของสั่ง 2026-12) บอกตั้งแต่ขั้นแรก
   const allowed = Object.keys(RIGHT_NAMES).filter((code) => service.rights.includes(code));

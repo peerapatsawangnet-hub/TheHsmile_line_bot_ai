@@ -333,7 +333,7 @@ check("no urgent button on the service card (owner removed it)", !acts.some((a) 
   const back = await pb(items(g.msg).at(-1).data, user("Ugroup"));
   check("‹ บริการอื่น -> service card again", back.msg?.text?.startsWith("ต้องการนัดบริการใดคะ"), back.msg?.text);
   g = await pb(items(g.msg)[0].data, user("Ugroup"));
-  check("group service -> self-pay note + dates", g.msg?.text === "บริการครอบฟันชำระเองค่ะ ใช้สิทธิบัตรทองหรือประกันสังคมไม่ได้นะคะ\nต้องการนัดวันไหนคะ", g.msg?.text);
+  check("group service -> dates, no self-pay note", g.msg?.text === "ต้องการนัดวันไหนคะ", g.msg?.text);
 }
 // "นัด" / "จองคิว" + exact service or group name (FAQ buttons send these): straight in, no Gemini
 {
@@ -345,7 +345,7 @@ check("no urgent button on the service card (owner removed it)", !acts.some((a) 
   // min_days_ahead: ZOOM whitening only from 7 days out, told why, and no way around it with an early slot
   n = await text("นัดฟอกสีฟัน ZOOM", "Uzoom");
   const zoomDays = items(n.msg).filter((a) => a.label !== "วันถัดไป ›").map((a) => new URLSearchParams(a.data).get("d"));
-  check("min_days_ahead -> note + no date before day 7", n.msg?.text === "บริการฟอกสีฟัน ZOOMชำระเองค่ะ ใช้สิทธิบัตรทองหรือประกันสังคมไม่ได้นะคะ\nบริการฟอกสีฟัน ZOOMต้องจองล่วงหน้าอย่างน้อย 7 วันค่ะ\nต้องการนัดวันไหนคะ" && zoomDays.length > 0 && zoomDays.every((d) => d >= dayFromNow(7)), `${n.msg?.text} | ${zoomDays[0]}`);
+  check("min_days_ahead -> note + no date before day 7", n.msg?.text === "บริการฟอกสีฟัน ZOOMต้องจองล่วงหน้าอย่างน้อย 7 วันค่ะ\nต้องการนัดวันไหนคะ" && zoomDays.length > 0 && zoomDays.every((d) => d >= dayFromNow(7)), `${n.msg?.text} | ${zoomDays[0]}`);
   const early = [2, 3, 4, 5, 6].map((i) => dayFromNow(i)).find((d) => weekdayOf(d) !== 3 && d !== closedTue);
   n = await pb(`a=slot&s=ฟอกสีฟัน ZOOM&d=${early}&p=pm&t=${14 * 60}`, user("Uzoom"));
   check("min_days_ahead -> early slot postback holds nothing", !live().some((e) => e.extendedProperties?.private?.lineUserId === "Uzoom") && n.msg?.text?.includes("คิวเต็มแล้วค่ะ"), n.msg?.text);
@@ -353,10 +353,10 @@ check("no urgent button on the service card (owner removed it)", !acts.some((a) 
 
 // self-pay only service: told at once, rights never asked, right fixed to ชำระเอง on every button
 r = await pb(acts.find((a) => a.label === "จัดฟัน").data);
-check("self-pay service -> note + date question", r.msg?.text === "บริการจัดฟันชำระเองค่ะ ใช้สิทธิบัตรทองหรือประกันสังคมไม่ได้นะคะ\nต้องการนัดวันไหนคะ" && items(r.msg).every((a) => new URLSearchParams(a.data).get("r") === "self"), r.msg?.text);
+check("self-pay service -> date question only (owner removed the note)", r.msg?.text === "ต้องการนัดวันไหนคะ" && items(r.msg).every((a) => new URLSearchParams(a.data).get("r") === "self"), r.msg?.text);
 // a card from the old flow still in the chat: lands in the new order, gold dropped
 r = await pb("a=visit&s=จัดฟัน&r=gold&v=old");
-check("old visit card + self-pay -> note + dates, no gold", r.msg?.text?.startsWith("บริการจัดฟันชำระเองค่ะ") && items(r.msg).every((a) => !a.data.includes("r=gold")), r.msg?.text);
+check("old visit card + self-pay -> dates, no gold", r.msg?.text === "ต้องการนัดวันไหนคะ" && items(r.msg).every((a) => !a.data.includes("r=gold")), r.msg?.text);
 // some rights only: ผ่าฟันคุด takes Social Security (its own conditions) but not the Gold Card (owner, 2026-12)
 r = await pb("a=svc&s=ผ่าฟันคุด&r=gold");
 check("sso-only service -> note, gold dropped", r.msg?.text === "บริการผ่าฟันคุดใช้สิทธิประกันสังคมได้ตามเงื่อนไขของประกันสังคมค่ะ ใช้สิทธิบัตรทองไม่ได้นะคะ\nต้องการนัดวันไหนคะ" && items(r.msg).every((a) => !a.data.includes("r=gold")), r.msg?.text);
