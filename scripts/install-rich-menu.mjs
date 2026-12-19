@@ -2,6 +2,8 @@
 // ใช้ (PowerShell): $env:LINE_CHANNEL_ACCESS_TOKEN = "..."; node scripts/install-rich-menu.mjs
 // รูป: rich-menu-th.jpg และ rich-menu-en.jpg (JPEG หรือ PNG 2500x1686 px ไม่เกิน 1 MB)
 // รันซ้ำได้: ลบเมนูชื่อเดิมที่สร้างจากสคริปต์นี้ก่อน ลูกค้าที่เลือกภาษาอังกฤษไว้ต้องกด "English" ใหม่หลังรันซ้ำ
+// ชุดตามเทศกาล: node scripts/install-rich-menu.mjs xmas ใช้ rich-menu-th-xmas.jpg และ rich-menu-en-xmas.jpg
+// ตำแหน่งปุ่มเหมือนเมนูปกติ หมดเทศกาลรันแบบไม่ใส่ชื่อชุดเพื่อกลับเป็นเมนูปกติ
 import { readFile } from "node:fs/promises";
 
 const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
@@ -10,6 +12,7 @@ if (!token) {
   process.exit(1);
 }
 
+const theme = process.argv[2] ? `-${process.argv[2].replace(/[^a-z0-9-]/gi, "")}` : "";
 const auth = { Authorization: `Bearer ${token}` };
 const root = new URL("../", import.meta.url);
 
@@ -54,7 +57,7 @@ async function install(definitionFile, imageName) {
   return richMenuId;
 }
 
-const th = await install("rich-menu.json", "rich-menu-th");
-await install("rich-menu-en.json", "rich-menu-en");
+const th = await install("rich-menu.json", `rich-menu-th${theme}`);
+await install("rich-menu-en.json", `rich-menu-en${theme}`);
 await call(`https://api.line.me/v2/bot/user/all/richmenu/${th}`, { method: "POST" });
 console.log("ตั้งเมนูไทยเป็นเมนูเริ่มต้นแล้ว");
