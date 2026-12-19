@@ -466,8 +466,8 @@ check("edit -> asks which part", r.msg?.text === "ต้องการแก้
 r = await pb(items(r.msg)[1].data);
 check("edit phone -> asks only the phone", r.msg?.text === "ขอเบอร์โทรศัพท์ใหม่สำหรับติดต่อนัดครั้งนี้ค่ะ", r.msg?.text);
 r = await text("081-234-5678 หรือ 0899999999");
-check("two phones -> asks which one", r.msg?.text === "ต้องการใช้เบอร์ไหนสำหรับติดต่อนัดหมายคะ" && items(r.msg).map((a) => a.label).join() === "0812345678,0899999999,ยกเลิกการจอง" && events.get(ev.id).extendedProperties.private.phone === "0811111111", r.msg?.text);
-r = await text(items(r.msg)[0].text);
+check("two phones -> asks which one", r.msg?.text === "ต้องการใช้เบอร์ไหนสำหรับติดต่อนัดหมายคะ" && items(r.msg).map((a) => a.label).join() === "เบอร์ลงท้าย 5678,เบอร์ลงท้าย 9999,ยกเลิกการจอง" && !JSON.stringify(r.msg.contents).includes("0899999999") && events.get(ev.id).extendedProperties.private.phone === "0811111111", r.msg?.text);
+r = await pb(items(r.msg)[0].data);
 check("new phone -> confirm card again, name and time kept", r.msg?.text?.includes("คุณสมชาย ใจดี\nเบอร์โทรศัพท์ 08X-XXX-5678") && events.get(ev.id).extendedProperties.private.phone === "0812345678" && events.get(ev.id).start.dateTime === `${target}T14:15:00+07:00`, r.msg?.text);
 const confirmData = items(r.msg)[0].data;
 r = await pb(staleConfirm);
@@ -716,6 +716,13 @@ check("patient sheet read once for all bookings (cached)", patientReads === 1, S
   await approve(sentFor("แม่ ทดสอบ"));
   toPast(10);
 
+  // "จองคิวให้ลูก": even with one remembered patient, ask who first (booking guide v2.1 sections 2 and 5)
+  r = await text("จองคิวให้ลูกค่ะ", F);
+  check("fam: 'for my child' -> buttons carry pk=1", items(r.msg).filter((a) => a.type === "postback").every((a) => new URLSearchParams(a.data).get("pk") === "1"), items(r.msg).map((a) => a.data).join(" | "));
+  r = await pb(q({ a: "slot", s: "ขูดหินปูน", r: "gold", d: dnDay, p: "eve", t: String(16 * 60), pk: "1" }), fu);
+  check("fam: 'for my child' -> chooser even with one known patient", r.msg?.text?.includes("ครั้งนี้ต้องการจองให้ใครคะ") && items(r.msg).map((a) => a.label).join() === "คุณแม่ ทดสอบ,+ เพิ่มผู้เข้ารับการรักษา,ยกเลิกการจอง" && !holdOf().extendedProperties.private.name, `${r.msg?.text} | ${items(r.msg).map((a) => a.label).join()}`);
+  await pb(items(r.msg).find((a) => a.label === "ยกเลิกการจอง").data, fu);
+
   r = await fslot(16 * 60);
   check("fam: returning account -> confirm card straight after the time, nothing to type", r.msg?.text?.includes("จองในนาม คุณแม่ ทดสอบ\nเบอร์โทรศัพท์ 08X-XXX-4444") && holdOf()?.extendedProperties.private.name === "แม่ ทดสอบ", r.msg?.text);
   r = await pb(items(r.msg).find((a) => a.label === "จองให้บุคคลอื่น").data, fu);
@@ -752,6 +759,18 @@ check("patient sheet read once for all bookings (cached)", patientReads === 1, S
   check("fam: slot-taken line is red", r.msg?.contents?.body?.contents?.[0]?.color === "#DC2626");
   r = await pb(items(r.msg).find((a) => new URLSearchParams(a.data).get("a") === "slot").data, fu);
   check("fam: new time keeps the chosen patient, old hold removed", r.msg?.text?.includes("จองในนาม คุณแม่ ทดสอบ") && events.get(firstHold.id).status === "cancelled" && mine().filter((e) => e.extendedProperties.private.awaitingDetailsFor).length === 1, r.msg?.text);
+  // typed another full name while the card shows the mother: ask, never pair the old phone with a new name
+  r = await text("สมหญิง ใหม่", F);
+  check("fam: other name typed -> asks correct name or another person", r.msg?.text?.startsWith("ชื่อคุณสมหญิง ใหม่ไม่ตรงกับข้อมูลเดิม (คุณแม่ ทดสอบ)") && items(r.msg).map((a) => a.label).join() === "แก้ชื่อ (คนเดิม),จองให้อีกคน,ยกเลิกการจอง" && holdOf().extendedProperties.private.name === "แม่ ทดสอบ", r.msg?.text);
+  r = await pb(items(r.msg).find((a) => a.label === "จองให้อีกคน").data, fu);
+  check("fam: another person -> asks a phone, old phone not reused", r.msg?.text === "ขอเบอร์โทรศัพท์สำหรับติดต่อนัดหมายด้วยค่ะ" && holdOf().extendedProperties.private.name === "สมหญิง ใหม่" && !holdOf().extendedProperties.private.phone, r.msg?.text);
+  r = await text("0866000000", F);
+  check("fam: new person's confirm card", r.msg?.text?.includes("จองในนาม คุณสมหญิง ใหม่\nเบอร์โทรศัพท์ 08X-XXX-0000"), r.msg?.text);
+  r = await text("ลูก ทดสอบ", F);
+  check("fam: typed a remembered name -> that patient with their phone", r.msg?.text?.includes("จองในนาม คุณลูก ทดสอบ\nเบอร์โทรศัพท์ 08X-XXX-5555"), r.msg?.text);
+  r = await text("ลูก ทดสอบสอง", F);
+  r = await pb(items(r.msg).find((a) => a.label === "แก้ชื่อ (คนเดิม)").data, fu);
+  check("fam: correct the name -> same phone", r.msg?.text?.includes("จองในนาม คุณลูก ทดสอบสอง\nเบอร์โทรศัพท์ 08X-XXX-5555"), r.msg?.text);
   r = await pb(items(r.msg).find((a) => a.label === "ยกเลิกการจอง").data, fu);
   check("fam: cancel button releases the hold", r.msg?.text === "ยกเลิกการจองคิวแล้วค่ะ 🙏" && !holdOf() && pushes.length === pa, r.msg?.text);
 }

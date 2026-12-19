@@ -231,7 +231,8 @@ function choices(text: string, items: ChoiceButton[], columns = 1): Message {
 // ชื่อและเบอร์ที่ลูกค้าพิมพ์มาก่อนเลือกเวลา เช่น "จองขูดหินปูน สมชาย ใจดี 0812345678" (คู่มือการจอง v2.1)
 // ไม่มีที่เก็บสถานะ จึงพกไปกับปุ่มทุกขั้น (pn, ph) จนกันคิวแล้วใส่ลงคิวนั้น ปุ่มหลังกันคิวไม่พกแล้ว
 // เก็บใน AsyncLocalStorage ของแต่ละ event เหมือนภาษา postback data ไม่ถูก log
-type EarlyDetails = { name?: string; phone?: string };
+// ask: ข้อความบอกว่าจองให้คนอื่น ("จองให้ลูก" "รอบนี้คุณแม่จะไปเอง") ไม่ใส่ชื่อที่จำไว้ให้เอง ให้เลือกคนหรือเพิ่มคนใหม่ก่อน
+type EarlyDetails = { name?: string; phone?: string; ask?: boolean };
 const earlyStore = new AsyncLocalStorage<EarlyDetails>();
 const EARLY_NAME_LENGTH = 60;
 const withEarly = <T>(details: EarlyDetails, fn: () => T): T => earlyStore.run(details, fn);
@@ -243,8 +244,14 @@ function earlyFrom(params: URLSearchParams): EarlyDetails {
   return {
     ...(name ? { name } : {}),
     ...(/^\+?\d{9,15}$/.test(phone) ? { phone } : {}),
+    ...(params.get("pk") === "1" ? { ask: true } : {}),
   };
 }
+
+// "จองให้ลูก" "นัดให้คุณแม่" "รอบนี้คุณแม่จะไปเอง" "book for my son" (คู่มือการจอง v2.1 ข้อ 2 และข้อ 5)
+const FOR_SOMEONE =
+  /ให้(?:คุณ)?(?:ลูก|แม่|พ่อ|สามี|ภรรยา|แฟน|หลาน|ยาย|ปู่|ย่า|น้อง|คนอื่น|คนในครอบครัว|เพื่อน)|(?:คุณ)?(?:ลูก|แม่|พ่อ|สามี|ภรรยา|แฟน|หลาน)\S{0,6}(?:จะ)?(?:ไป|มา)เอง|\bfor (?:my )?(?:son|daughter|child|kid|kids|mother|mom|mum|father|dad|wife|husband|someone else|another person)\b/i;
+export const bookingForSomeoneElse = (text: string): boolean => FOR_SOMEONE.test(text);
 
 // ไม่ encode ภาษาไทย เพราะ postback data ยาวได้ไม่เกิน 300 ตัวอักษร
 // ลูกค้าภาษาอังกฤษ: ทุกปุ่มพก l=en ขั้นถัดไปจึงตอบภาษาเดิมโดยไม่ต้องจำ
@@ -254,6 +261,7 @@ export function postbackData(params: Record<string, string>): string {
     ...params,
     ...(early.name ? { pn: early.name } : {}),
     ...(early.phone ? { ph: early.phone } : {}),
+    ...(early.ask ? { pk: "1" } : {}),
     ...(isEn() ? { l: "en" } : {}),
   })
     .map(([key, value]) => `${key}=${value.replace(/[&=%+]/g, encodeURIComponent)}`)
@@ -816,6 +824,9 @@ async function holdSlot(
     carry = { name: given.name ?? null, phone: given.phone ?? known?.phone ?? null };
   } else if (previous) {
     carry = { name: previous.name ?? null, phone: previous.phone ?? null };
+  } else if (given.ask) {
+    // จองให้คนอื่น: แม้บัญชีรู้จักคนเดียวก็ไม่ใส่ชื่อนั้นให้ ไม่มีใครให้เลือกได้การ์ดกรอกข้อมูล
+    pick = free.length > 0;
   } else if (patients.length > 1 && free.length > 0) {
     pick = true;
   } else if (free[0]) {
@@ -997,11 +1008,39 @@ const askPhone = (editing: boolean) => choiceCard(
   [cancelBookingButton()],
 );
 
-// ลูกค้าพิมพ์มาสองเบอร์ ให้เลือกเบอร์ที่ใช้ติดต่อนัดนี้ ปุ่มส่งเบอร์นั้นเป็นข้อความ (เข้าทางเดียวกับที่พิมพ์เอง)
-const askWhichPhone = (phones: string[]) => choiceCard(
-  tr("ต้องการใช้เบอร์ไหนสำหรับติดต่อนัดหมายคะ", "Which phone number should we use for this appointment?"),
-  [...phones.map((phone): ChoiceButton => ({ label: phone, data: "", displayText: phone, message: true })), cancelBookingButton()],
-);
+// ลูกค้าพิมพ์มาสองเบอร์ ให้เลือกเบอร์ที่ใช้ติดต่อนัดนี้ ปุ่มแสดงเฉพาะเลขท้าย (คู่มือการจอง v2.1)
+// เบอร์เก็บไว้ใน private phones ของคิว ปุ่มส่งแค่ลำดับ (a=hq) เลขท้ายซ้ำกันแสดง 6 หลัก
+function askWhichPhone(eventId: string, phones: string[]): Message {
+  const digits = (phone: string) => phone.replace(/\D/g, "");
+  const tail = phones.some((a, i) => phones.some((b, j) => i !== j && digits(a).slice(-4) === digits(b).slice(-4))) ? 6 : 4;
+  return choiceCard(
+    tr("ต้องการใช้เบอร์ไหนสำหรับติดต่อนัดหมายคะ", "Which phone number should we use for this appointment?"),
+    [
+      ...phones.map((phone, i): ChoiceButton => {
+        const shown = tr(`เบอร์ลงท้าย ${digits(phone).slice(-tail)}`, `Number ending ${digits(phone).slice(-tail)}`);
+        return { label: shown, data: postbackData({ a: "hq", e: eventId, i: String(i) }), displayText: shown };
+      }),
+      cancelBookingButton(),
+    ],
+  );
+}
+
+// ชื่อที่พิมพ์ไม่ตรงกับชื่อบนการ์ดยืนยัน: แก้ชื่อของคนเดิม (เบอร์เดิม) หรือจองให้อีกคน (ขอเบอร์ใหม่)
+function nameMismatchCard(eventId: string, oldName: string, newName: string): Message {
+  const button = (th: string, en: string, m: string, secondary = false): ChoiceButton =>
+    ({ label: tr(th, en), data: postbackData({ a: "hn", e: eventId, m }), displayText: tr(th, en), secondary });
+  return choiceCard(
+    tr(
+      `ชื่อ${politeName(newName)}ไม่ตรงกับข้อมูลเดิม (${politeName(oldName)}) ต้องการแก้ชื่อ หรือจองให้อีกคนคะ`,
+      `${newName} doesn't match the details we have (${oldName}). Do you want to correct the name, or book for another person?`,
+    ),
+    [
+      button("แก้ชื่อ (คนเดิม)", "Correct the name", "fix"),
+      button("จองให้อีกคน", "Book for another person", "new"),
+      button("ยกเลิกการจอง", "Cancel booking", "x", true),
+    ],
+  );
+}
 
 const staleCardNote = () => tr("ข้อมูลมีการเปลี่ยนแปลง กรุณาตรวจสอบการ์ดล่าสุดค่ะ", "The details have changed. Please check the latest card.");
 
@@ -1124,10 +1163,11 @@ async function submitHold(event: CalendarEvent): Promise<Message> {
   return withPrefix(slotTakenNote(), await askTime(service, right, "", dateAt(startMs, 0), periodOf(minutesOfDay(startMs)), now));
 }
 
-const HOLD_ACTIONS = new Set(["hr", "hv", "hc", "he", "hf", "ho", "hp", "hx"]);
+const HOLD_ACTIONS = new Set(["hr", "hv", "hc", "he", "hf", "ho", "hp", "hx", "hq", "hn"]);
 
 // ปุ่มบนการ์ดของคิวที่กันไว้ ใช้ได้เฉพาะเจ้าของคิวที่ยังไม่หมดเวลา ปุ่มของการ์ดเก่าหรือคิวที่ยกเลิกแล้วไม่ทำอะไร
 // hr สิทธิ, hv เคยมาไหม (การ์ดเก่า), hc ยืนยันข้อมูล, he แก้ไข, hf แก้ช่องไหน, ho จองให้คนอื่น, hp เลือกคนไข้, hx ยกเลิก
+// hq เลือกหนึ่งในสองเบอร์, hn ชื่อไม่ตรงกับข้อมูลเดิม (แก้ชื่อหรือจองให้อีกคน)
 async function answerHold(action: string, params: URLSearchParams, userId: string): Promise<Message> {
   const now = Date.now();
   let event = await getEvent(params.get("e") ?? "");
@@ -1166,6 +1206,21 @@ async function answerHold(action: string, params: URLSearchParams, userId: strin
       field("ชื่อ–นามสกุล", "Full name", "name"),
       field("เบอร์โทรศัพท์", "Phone number", "phone"),
     ]);
+  }
+  // เลือกหนึ่งในสองเบอร์ที่พิมพ์มา
+  if (action === "hq") {
+    const phone = (props.phones ?? "").split(",")[Number(params.get("i"))];
+    if (phone) return nextHoldStep(await updateHold(event, { phone, phones: null, editing: null }));
+  }
+  // ชื่อไม่ตรงกับข้อมูลเดิม: fix แก้ชื่อของคนเดิม (เบอร์เดิม) new จองให้อีกคน (ไม่ใช้เบอร์เดิม ขอเบอร์ใหม่)
+  if (action === "hn" && props.altName) {
+    const m = params.get("m");
+    if (m === "x") {
+      await deleteEvent(event.id);
+      return cancelledMessage();
+    }
+    if (m === "fix") return nextHoldStep(await updateHold(event, { name: props.altName, altName: null, editing: null }));
+    if (m === "new") return nextHoldStep(await updateHold(event, { name: props.altName, phone: null, altName: null, editing: null, pick: null }));
   }
   if (action === "hf") {
     const f = params.get("f");
@@ -1251,6 +1306,7 @@ async function completeBooking(event: CalendarEvent): Promise<Message> {
     extendedProperties: {
       private: {
         awaitingDetailsFor: null, holdUntil: null, name: null, phone: null, dn: null, visit: null, editing: null,
+        pick: null, phones: null, altName: null,
         patientName: name, patientPhone: phone,
       },
     },
@@ -1304,12 +1360,27 @@ export async function handleBookingDetails(userId: string | undefined, text: str
       // สองเบอร์: เก็บชื่อที่มาด้วยไว้ก่อน แล้วถามว่าจะใช้เบอร์ไหน (คู่มือการจอง v2.1)
       if (phones.length > 1 && hasRight) {
         const typed = props.editing === "phone" ? null : nameIn(rest, false);
-        if (typed) current = await updateHold(current, { name: typed, editing: null, pick: null });
-        return askWhichPhone(phones.slice(0, MAX_QUICK_REPLIES - 1));
+        const choicesOf = phones.slice(0, MAX_QUICK_REPLIES - 1);
+        current = await updateHold(current, {
+          phones: choicesOf.join(","),
+          ...(typed ? { name: typed, editing: null, pick: null } : {}),
+        });
+        return askWhichPhone(current.id, choicesOf);
       }
       const found = phoneIn(text);
       // ชื่ออย่างเดียวรับเมื่อถึงขั้นขอข้อมูลแล้ว และกรองคำถามหรือคำตอบรับออก
       const name = nameIn(found ? found.rest : text, !found);
+
+      // การ์ดยืนยันมีชื่อและเบอร์อยู่แล้ว ลูกค้าพิมพ์ชื่อ–นามสกุลอื่นมา (คู่มือการจอง v2.1 "ข้อมูลไม่ตรงกัน")
+      // ชื่อของคนไข้ที่บัญชีนี้เคยจองให้: เปลี่ยนเป็นคนนั้นพร้อมเบอร์ของเขา ชื่อใหม่: ถามว่าแก้ชื่อหรือจองให้อีกคน
+      // ไม่เอาเบอร์เดิมไปผูกกับชื่อใหม่เอง รับเฉพาะชื่อที่มีนามสกุล (มีช่องว่าง) กันข้อความสั้นอื่น ๆ
+      if (!props.editing && props.name && props.phone && !found && hasRight && name && /\S\s+\S/.test(name)
+        && nameKey(name) !== nameKey(props.name)) {
+        const known = (await knownPatients(userId, Date.now())).find((patient) => nameKey(patient.name) === nameKey(name));
+        if (known) return await nextHoldStep(await updateHold(current, { name: known.name, phone: known.phone, altName: null }));
+        await updateHold(current, { altName: name });
+        return nameMismatchCard(current.id, props.name, name);
+      }
 
       if (props.editing === "phone") {
         if (found) current = await updateHold(current, { phone: found.phone, editing: null });
@@ -1364,6 +1435,7 @@ export async function startBooking(userId: string | undefined, text: string, slo
   const early: EarlyDetails = {
     ...(name ? { name: name.slice(0, EARLY_NAME_LENGTH) } : {}),
     ...(phones.length === 1 ? { phone: phones[0] } : {}),
+    ...(bookingForSomeoneElse(text) ? { ask: true } : {}),
   };
   return withEarly(early, () => beginBooking(userId, text, slots));
 }
